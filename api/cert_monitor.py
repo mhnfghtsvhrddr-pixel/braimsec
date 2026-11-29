@@ -172,10 +172,10 @@ def check_domain(db, domain: dict) -> dict:
         days_left = (expires - datetime.now(timezone.utc)).days
         status = "expiring" if days_left <= domain["warn_days"] else "ok"
         db.execute("UPDATE cert_domains SET last_checked_at=?,"
-                   " last_expires_at=?, last_days_left=?, last_status='"
-                   + status + "', last_error=NULL WHERE id=?",
+                   " last_expires_at=?, last_days_left=?, last_status=?,"
+                   " last_error=NULL WHERE id=?",
                    (now, expires.strftime("%Y-%m-%dT%H:%M:%S+00:00"),
-                    days_left, domain["id"]))
+                    days_left, status, domain["id"]))
         db.commit()
         # NOTE: `domain` still carries the pre-check last_alerted_at, which
         # is exactly what the anti-spam check needs.
