@@ -371,6 +371,40 @@ def test_sweep_only_probes_due_domains(ctx, monkeypatch):
     assert out["checked"] == 1 and len(calls) == n_calls + 1
 
 
+def test_check_domain_persists_status_parameterized(ctx, monkeypatch):
+    """Regression: last_status must be bound as a query parameter, never
+    concatenated into the UPDATE (semgrep --config auto flagged the old
+    string-concatenated form). Both branches must persist correctly."""
+    import inspect
+    src = inspect.getsource(cert_monitor.check_domain)
+    assert "last_status=?" in src
+    assert '"+ status +"' not in src
+
+    _patch_senders(monkeypatch, [])
+    db = get_db()
+    dom = cert_monitor.add_domain(db, ctx["org"], "persist.example.com",
+                                  warn_days=14)
+    db.close()
+
+    monkeypatch.setattr(cert_monitor, "get_cert_expiry", _fake_expiry(90))
+    db = get_db()
+    out = cert_monitor.check_domain(db, dom)
+    db.close()
+    assert out["status"] == "ok"
+    row = _row(dom["id"])
+    assert row["last_status"] == "ok"
+    assert row["last_days_left"] == 89
+
+    monkeypatch.setattr(cert_monitor, "get_cert_expiry", _fake_expiry(5))
+    db = get_db()
+    out = cert_monitor.check_domain(db, dom)
+    db.close()
+    assert out["status"] == "expiring"
+    row = _row(dom["id"])
+    assert row["last_status"] == "expiring"
+    assert row["last_days_left"] == 4
+
+
 def test_notifications_filter_cert_event(ctx, monkeypatch):
     c = TestClient(main.app)
     _patch_senders(monkeypatch, [])
