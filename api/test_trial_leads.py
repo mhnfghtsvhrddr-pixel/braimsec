@@ -108,6 +108,15 @@ def test_trial_page_contains_cta():
     assert "Send me the report" in r.text
 
 
+def test_trial_page_prefills_repo_from_query():
+    # Marketing-site hero form lands on /trial?repo=<url> (AR adds lang=ar);
+    # the page must read that parameter and prefill the scan input.
+    r = client.get("/trial")
+    assert r.status_code == 200
+    assert 'QS.get("repo")' in r.text
+    assert 'QS.get("lang")' in r.text
+
+
 def _mk_done_trial_scan_with_findings():
     init_db()
     db = get_db()
