@@ -188,7 +188,9 @@ def test_session_authorizes_org_endpoints(client):
     token = r.json()["session_token"]
     sub = client.get("/api/subscription", headers=_h(token))
     assert sub.status_code == 200
-    assert sub.json()["plan_id"] == "free"
+    # New accounts start the marketed 7-day Pro trial.
+    assert sub.json()["plan_id"] == "pro"
+    assert sub.json()["status"] == "trialing"
 
 
 def test_logout_revokes(client):
