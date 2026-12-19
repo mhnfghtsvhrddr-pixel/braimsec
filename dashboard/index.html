@@ -1604,6 +1604,14 @@ const I18N = {
   "bill.scans": "عمليات الفحص",
   "bill.ai": "المراجعات الذكية",
   "bill.no_roll": "الحصص لا تُرحَّل للشهر التالي.",
+  "bill.cancel_h": "إلغاء وحذف",
+  "bill.cancel_note": "التجربة بلا بطاقة، فما في خصم. الإلغاء فوري: بيبقى الوصول لنهاية التجربة/الفترة، بعدين حدود الخطة المجانية وبياناتك بتبقى. الحذف بيمسح الحساب وكل البيانات من قاعدة البيانات الحية فوراً (النسخ المشفرة بتطلع خلال 7 نسخ يومية) وما بيتراجع.",
+  "bill.cancel_btn": "إلغاء الاشتراك فوراً",
+  "bill.cancel_confirm": "تأكيد الإلغاء الفوري؟ بيبقى الوصول لنهاية الفترة الحالية وبياناتك بتبقى.",
+  "bill.cancel_done": "انلغى فوراً. الوصول بيبقى حتى: ",
+  "bill.delete_btn": "حذف الحساب والبيانات",
+  "bill.delete_prompt": "هالشي نهائي. اكتب DELETE للتأكيد:",
+  "bill.delete_done": "انحذف الحساب والبيانات. شكراً لتجربتك BraimSec.",
   "bill.your_plan": "خطتك",
   "bill.unlim_scans": "فحوصات غير محدودة",
   "bill.scans_pm": "{n} فحص/شهر",
@@ -2270,6 +2278,14 @@ const I18N = {
   "bill.scans": "Scans",
   "bill.ai": "AI reviews",
   "bill.no_roll": "Quotas do not roll over to next month.",
+  "bill.cancel_h": "Cancel & delete",
+  "bill.cancel_note": "The trial takes no card, so nothing can be charged. Cancel is instant: access continues until the trial/period end, then free quotas apply and your data is kept. Delete removes the account and all data from the live database at once (encrypted backups rotate out within 7 daily copies) and cannot be undone.",
+  "bill.cancel_btn": "Cancel subscription instantly",
+  "bill.cancel_confirm": "Confirm instant cancel? Access continues until the current period ends and your data is kept.",
+  "bill.cancel_done": "Canceled instantly. Access continues until: ",
+  "bill.delete_btn": "Delete account & data",
+  "bill.delete_prompt": "This is permanent. Type DELETE to confirm:",
+  "bill.delete_done": "Account and data deleted. Thanks for trying BraimSec.",
   "bill.your_plan": "Your plan",
   "bill.unlim_scans": "Unlimited scans",
   "bill.scans_pm": "{n} scans/month",
@@ -2958,6 +2974,27 @@ function renderFix(s, cached) {
 }
 
 /* ---------- الاشتراك والاستخدام ---------- */
+async function cancelSubscription() {
+  if (!confirm(t("bill.cancel_confirm"))) return;
+  const msg = document.getElementById("cancel-msg");
+  try {
+    const r = await api("/subscription/cancel", { method: "POST" });
+    msg.textContent = t("bill.cancel_done") + fmtD(r.access_until);
+    loadBilling();
+  } catch (e) { msg.textContent = e.message; }
+}
+async function deleteAccount() {
+  const typed = prompt(t("bill.delete_prompt"));
+  if (typed !== "DELETE") return;
+  const msg = document.getElementById("cancel-msg");
+  try {
+    await api("/account", { method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirm: "DELETE" }) });
+    localStorage.removeItem("braimsec_key");
+    document.body.innerHTML = `<main style="max-width:560px;margin:10vh auto;padding:24px;font-family:system-ui"><h2>BraimSec</h2><p>${t("bill.delete_done")}</p></main>`;
+  } catch (e) { msg.textContent = e.message; }
+}
 async function loadBilling() {
   const wrap = document.getElementById("billing-wrap");
   wrap.innerHTML = `<p style="color:var(--muted)"><span class="spinner"></span> ${t("cmn.loading")}</p>`;
@@ -2989,6 +3026,14 @@ async function loadBilling() {
         ${usageRow(t("bill.scans"), usage.scans)}
         ${usageRow(t("bill.ai"), usage.ai_reviews)}
         <p style="color:var(--muted);font-size:0.82rem;margin-top:0.6rem">${t("bill.no_roll")}</p>
+      </div>
+      <div class="panel"><h3>${t("bill.cancel_h")}</h3>
+        <p style="color:var(--muted);font-size:0.88rem;line-height:1.7">${t("bill.cancel_note")}</p>
+        <p>
+          <button class="btn-ghost" onclick="cancelSubscription()">${t("bill.cancel_btn")}</button>
+          <button class="btn-ghost" onclick="deleteAccount()">${t("bill.delete_btn")}</button>
+        </p>
+        <p id="cancel-msg" role="status" aria-live="polite" style="font-size:0.88rem"></p>
       </div>`;
     const grid = document.getElementById("plans-grid");
     grid.innerHTML = plans.map(p => `
