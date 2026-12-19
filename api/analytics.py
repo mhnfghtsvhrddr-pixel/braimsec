@@ -164,11 +164,249 @@ def summary(now: datetime | None = None) -> dict:
     finally:
         db.close()
 
+# ---------------------------------------------------------------------------
+# Dashboard-only password login.
+#
+# The owner sets an easy password for the dashboard alone (never the
+# master key). Stored: salted scrypt hash of the password, SHA-256
+# hashes of one-time setup tokens (30 min) and of short-lived session
+# tokens (8 h). Plaintext secrets are never stored or logged.
+# ---------------------------------------------------------------------------
+import base64 as _base64
+import hashlib as _hashlib
+import secrets as _secrets
+
+SETUP_TTL = timedelta(minutes=30)
+SESSION_TTL = timedelta(hours=8)
+MIN_PASSWORD_LEN = 8
+MAX_PASSWORD_LEN = 128
+_SCRYPT = {"n": 16384, "r": 8, "p": 1, "dklen": 32}
+
+
+class AuthError(ValueError):
+    """Dashboard auth failure; `status` maps to the HTTP response."""
+
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+
+def _hash_password(password: str) -> str:
+    salt = _secrets.token_bytes(16)
+    dk = _hashlib.scrypt(password.encode("utf-8"), salt=salt, **_SCRYPT)
+    return "scrypt${n}${r}${p}${salt}${dk}".format(
+        salt=_base64.b64encode(salt).decode(),
+        dk=_base64.b64encode(dk).decode(), **_SCRYPT)
+
+
+def _verify_password(password: str, stored: str) -> bool:
+    try:
+        scheme, n, r, p, salt_b64, dk_b64 = stored.split("$")
+        if scheme != "scrypt":
+            return False
+        salt = _base64.b64decode(salt_b64)
+        expected = _base64.b64decode(dk_b64)
+        dk = _hashlib.scrypt(password.encode("utf-8"), salt=salt,
+                             n=int(n), r=int(r), p=int(p),
+                             dklen=len(expected))
+    except (ValueError, TypeError):
+        return False
+    return _secrets.compare_digest(dk, expected)
+
+
+def _token_hash(raw: str) -> str:
+    return _hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def password_is_set() -> bool:
+    db = get_db()
+    try:
+        return db.execute(
+            "SELECT 1 FROM analytics_auth WHERE id=1").fetchone() is not None
+    finally:
+        db.close()
+
+
+def create_setup_token(now: datetime | None = None) -> str:
+    """Mint a one-time setup token (raw value returned once, hash stored).
+
+    Any previous unused setup tokens are invalidated.
+    """
+    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    raw = _secrets.token_urlsafe(32)
+    db = get_db()
+    try:
+        db.execute("DELETE FROM analytics_setup_tokens WHERE used_at IS NULL")
+        db.execute(
+            "INSERT INTO analytics_setup_tokens"
+            " (token_hash, expires_at, used_at, created_at)"
+            " VALUES (?,?,NULL,?)",
+            (_token_hash(raw), (now + SETUP_TTL).isoformat(),
+             now.isoformat()))
+        db.commit()
+    finally:
+        db.close()
+    return raw
+
+
+def setup_password(token: str, password: str, master_ok: bool = False,
+                   now: datetime | None = None) -> None:
+    """Set the dashboard password via a valid one-time setup token.
+
+    If a password already exists, resetting requires the master key
+    (`master_ok`) in addition to the token. On success the token is
+    consumed and all existing dashboard sessions are revoked.
+    """
+    if not isinstance(password, str) or not (
+            MIN_PASSWORD_LEN <= len(password) <= MAX_PASSWORD_LEN):
+        raise AuthError(
+            f"كلمة السر لازم تكون {MIN_PASSWORD_LEN} أحرف على الأقل")
+    if not isinstance(token, str) or not token:
+        raise AuthError("رابط الإعداد غير صالح", status=401)
+    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    db = get_db()
+    try:
+        row = db.execute(
+            "SELECT expires_at, used_at FROM analytics_setup_tokens"
+            " WHERE token_hash=?", (_token_hash(token),)).fetchone()
+        if row is None or row["used_at"] is not None:
+            raise AuthError("رابط الإعداد غير صالح أو مستعمل", status=401)
+        if datetime.fromisoformat(row["expires_at"]) <= now:
+            raise AuthError("رابط الإعداد انتهت صلاحيته", status=401)
+        already = db.execute(
+            "SELECT 1 FROM analytics_auth WHERE id=1").fetchone()
+        if already is not None and not master_ok:
+            raise AuthError(
+                "كلمة السر مضبوطة أصلاً؛ إعادة الضبط بدها مفتاح المالك",
+                status=409)
+        db.execute(
+            "INSERT INTO analytics_auth (id, password_hash, updated_at)"
+            " VALUES (1,?,?)"
+            " ON CONFLICT(id) DO UPDATE SET password_hash=excluded.password_hash,"
+            " updated_at=excluded.updated_at",
+            (_hash_password(password), now.isoformat()))
+        db.execute(
+            "UPDATE analytics_setup_tokens SET used_at=?"
+            " WHERE token_hash=?", (now.isoformat(), _token_hash(token)))
+        db.execute("DELETE FROM analytics_sessions")
+        db.commit()
+    finally:
+        db.close()
+
+
+def login(password: str, now: datetime | None = None) -> str | None:
+    """Verify the dashboard password; return a raw session token or None."""
+    if not isinstance(password, str) or not password:
+        return None
+    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    db = get_db()
+    try:
+        row = db.execute(
+            "SELECT password_hash FROM analytics_auth WHERE id=1").fetchone()
+        if row is None or not _verify_password(password,
+                                               row["password_hash"]):
+            return None
+        raw = _secrets.token_urlsafe(32)
+        db.execute("DELETE FROM analytics_sessions WHERE expires_at<=?",
+                   (now.isoformat(),))
+        db.execute(
+            "INSERT INTO analytics_sessions"
+            " (token_hash, expires_at, created_at) VALUES (?,?,?)",
+            (_token_hash(raw), (now + SESSION_TTL).isoformat(),
+             now.isoformat()))
+        db.commit()
+        return raw
+    finally:
+        db.close()
+
+
+def verify_session(raw: str, now: datetime | None = None) -> bool:
+    if not isinstance(raw, str) or not raw:
+        return False
+    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    db = get_db()
+    try:
+        row = db.execute(
+            "SELECT expires_at FROM analytics_sessions WHERE token_hash=?",
+            (_token_hash(raw),)).fetchone()
+        return bool(row) and datetime.fromisoformat(
+            row["expires_at"]) > now
+    finally:
+        db.close()
+
+
+def setup_html() -> str:
+    """One-time password setup page; token read from the query string
+    by JS and POSTed to /api/analytics/setup on this same origin."""
+    return """<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>إعداد كلمة سر لوحة BraimSec</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0b1020;color:#e6e9f5;
+margin:0;padding:24px 16px}
+main{max-width:520px;margin:0 auto}
+.card{background:#121833;border:1px solid #2a3358;border-radius:14px;
+padding:20px}
+input{width:100%;box-sizing:border-box;padding:12px;border-radius:8px;
+border:1px solid #2a3358;background:#0b1020;color:#e6e9f5;font-size:16px;
+margin-bottom:12px}
+button{width:100%;padding:13px;border:0;border-radius:8px;
+background:#4f6df5;color:#fff;font-size:16px;cursor:pointer}
+#msg{min-height:22px;margin-top:12px}
+.muted{color:#9aa3c7;font-size:14px;line-height:1.7}
+a{color:#8fb0ff}
+</style></head><body><main>
+<h1>إعداد كلمة سر اللوحة</h1>
+<div class="card">
+<p class="muted">اختر كلمة سر سهلة عليك تحفظها (8 أحرف على الأقل)،
+هي بس للوحة الزوار. هالرابط بيشتغل مرة وحدة وبينتهي بعد 30 دقيقة.</p>
+<input id="pw1" type="password" autocomplete="new-password"
+  placeholder="كلمة السر الجديدة">
+<input id="pw2" type="password" autocomplete="new-password"
+  placeholder="عيد كلمة السر">
+<button id="save">احفظ كلمة السر</button>
+<div id="msg"></div>
+</div>
+<script>
+"use strict";
+var token = new URLSearchParams(location.search).get("token") || "";
+var msg = document.getElementById("msg");
+document.getElementById("save").addEventListener("click", function(){
+  var a = document.getElementById("pw1").value;
+  var b = document.getElementById("pw2").value;
+  if (a.length < 8){ msg.textContent = "كلمة السر قصيرة، 8 أحرف على الأقل."; return; }
+  if (a !== b){ msg.textContent = "الكلمتين مو متطابقين، عيدهن."; return; }
+  msg.textContent = "عم نحفظ…";
+  fetch("/api/analytics/setup", {method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({token: token, password: a})})
+  .then(function(res){
+    return res.json().catch(function(){ return {}; })
+      .then(function(d){ return {ok: res.ok, d: d}; });
+  })
+  .then(function(r){
+    if (r.ok){
+      msg.innerHTML = "تم ✅ صارت كلمة السر جاهزة. " +
+        '<a href="/analytics">افتح اللوحة وادخل بها</a>';
+    } else {
+      msg.textContent = (r.d && r.d.detail) ||
+        "الرابط غير صالح أو انتهى، اطلب رابط جديد.";
+    }
+  })
+  .catch(function(){ msg.textContent = "صار خطأ، جرّب مرة تانية."; });
+});
+</script>
+</main></body></html>"""
+
+
 
 def dashboard_html() -> str:
-    """Arabic owner dashboard. Data loads only after the master key is
-    entered; the key lives in sessionStorage (this tab only) and is sent
-    solely to /api/analytics/summary on this same origin."""
+    """Arabic owner dashboard. Data loads only after the dashboard
+    password (or the master key) is entered; the short-lived session
+    token lives in sessionStorage (this tab only)."""
     return """<!DOCTYPE html>
 <html lang="ar" dir="rtl"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -208,13 +446,13 @@ ul{margin:0;padding-inline-start:20px;line-height:1.9}
 
 <div class="card" id="login-card">
   <div class="row">
-    <input id="key" type="password" autocomplete="off"
-      placeholder="الصق مفتاح المالك هون">
+    <input id="key" type="password" autocomplete="current-password"
+      placeholder="كلمة سر اللوحة">
     <button id="go">دخول</button>
   </div>
   <div id="msg"></div>
-  <p class="muted">المفتاح بيضل بهالتبويب بس وبيروح لموقعنا فقط،
-  ما بينحفظ عند حدا تاني.</p>
+  <p class="muted">كلمة السر خاصة باللوحة بس وبتروح لموقعنا فقط.
+  الجلسة بتضل بهالتبويب وبتخلص بعد 8 ساعات.</p>
 </div>
 
 <div id="dash" hidden>
@@ -299,21 +537,33 @@ function render(d){
   $("login-card").hidden = true;
   $("dash").hidden = false;
 }
-function load(key){
-  $("msg").textContent = "";
-  return fetch("/api/analytics/summary",
-      {headers: {"X-API-Key": key}})
+function loadSummary(headers){
+  return fetch("/api/analytics/summary", {headers: headers})
     .then(function(res){
       if (res.status === 401 || res.status === 403){
-        sessionStorage.removeItem("braimsec_owner_key");
-        throw new Error("المفتاح غلط، جرّب مرة تانية.");
+        sessionStorage.removeItem("braimsec_analytics_session");
+        throw new Error("كلمة السر غلط، جرّب مرة تانية.");
       }
       if (!res.ok) throw new Error("صار خطأ بالسيرفر، جرّب بعد شوي.");
       return res.json();
     })
+    .then(render)
+    .catch(function(e){ $("msg").textContent = e.message; });
+}
+function load(password){
+  $("msg").textContent = "";
+  return fetch("/api/analytics/login", {method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({password: password})})
+    .then(function(res){
+      if (res.status === 429)
+        throw new Error("محاولات كتيرة، استنى دقيقة وجرّب.");
+      if (!res.ok) throw new Error("كلمة السر غلط، جرّب مرة تانية.");
+      return res.json();
+    })
     .then(function(d){
-      sessionStorage.setItem("braimsec_owner_key", key);
-      render(d);
+      sessionStorage.setItem("braimsec_analytics_session", d.session);
+      return loadSummary({"X-Analytics-Session": d.session});
     })
     .catch(function(e){ $("msg").textContent = e.message; });
 }
@@ -325,10 +575,10 @@ $("key").addEventListener("keydown", function(e){
   if (e.key === "Enter") $("go").click();
 });
 $("refresh").addEventListener("click", function(){
-  var k = sessionStorage.getItem("braimsec_owner_key");
-  if (k) load(k);
+  var sess = sessionStorage.getItem("braimsec_analytics_session");
+  if (sess) loadSummary({"X-Analytics-Session": sess});
 });
-var saved = sessionStorage.getItem("braimsec_owner_key");
-if (saved) load(saved);
+var saved = sessionStorage.getItem("braimsec_analytics_session");
+if (saved) loadSummary({"X-Analytics-Session": saved});
 </script>
 </main></body></html>"""
