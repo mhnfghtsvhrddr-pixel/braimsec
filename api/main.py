@@ -4961,14 +4961,13 @@ def trial_report_page(request: Request, scan_id: str):
 <meta property="og:image" content="https://api.braimsec.world/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <style>
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap');
-.skel{border:1px solid #22304a;border-radius:12px;padding:18px;background:#101a2c;margin:12px 0}.skel i{display:block;height:13px;border-radius:6px;background:linear-gradient(90deg,#0d1626 25%,#1a2740 50%,#0d1626 75%);background-size:200% 100%;animation:sk 1.4s ease infinite;margin-bottom:11px}.skel i:last-child{width:55%;margin:0}@keyframes sk{from{background-position:200% 0}to{background-position:-200% 0}}@media(prefers-reduced-motion:reduce){.skel i{animation:none}}footer{border-top:1px solid #22304a;margin-top:36px;padding-top:18px;font-size:13.5px;color:#93a1b5;line-height:2}a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #3fb950;outline-offset:3px}
-body{font-family:'IBM Plex Sans Arabic',system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;background:#0a1120;color:#eaf0f8;line-height:1.7;margin:0;
+.skel{border:1px solid #2a3358;border-radius:8px;padding:18px;background:#121833;margin:12px 0}.skel i{display:block;height:13px;border-radius:6px;background:linear-gradient(90deg,#0b1020 25%,#1b2350 50%,#0b1020 75%);background-size:200% 100%;animation:sk 1.4s ease infinite;margin-bottom:11px}.skel i:last-child{width:55%;margin:0}@keyframes sk{from{background-position:200% 0}to{background-position:-200% 0}}@media(prefers-reduced-motion:reduce){.skel i{animation:none}}footer{border-top:1px solid #2a3358;margin-top:36px;padding-top:18px;font-size:13.5px;color:#93a1b5;line-height:2}a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #8fb0ff;outline-offset:3px}
+body{font-family:system-ui,sans-serif;background:#0b1020;color:#e6e9f5;margin:0;
 display:flex;justify-content:center;padding:40px 16px}
 main{max-width:640px;width:100%} h1{font-size:24px} p.sub{color:#9aa3c7}
-.chip{display:inline-block;padding:2px 10px;border-radius:99px;margin:2px;background:#101a2c;border:1px solid #22304a;font-size:13px}
-.finding{border:1px solid #22304a;background:#101a2c;border-radius:8px;padding:10px 12px;margin:8px 0;font-size:14px}
-.finding b{color:#ffb4b4} code{color:#9fd0ff} a{color:#3fb950}
+.chip{display:inline-block;padding:2px 10px;border-radius:99px;margin:2px;background:#1b2350;font-size:13px}
+.finding{border:1px solid #2a3358;border-radius:8px;padding:10px 12px;margin:8px 0;font-size:14px}
+.finding b{color:#ffb4b4} code{color:#9fd0ff} a{color:#8fb0ff}
 .cta{margin-top:18px;border:1px solid #4f6df5;border-radius:10px;padding:14px;background:#121a3a}
 </style></head><body><main>""" + body + """
 <div class="cta"><b>Want the full report with AI fix suggestions?</b><br>
@@ -5363,42 +5362,41 @@ def trial_page(request: Request):
 <meta name="twitter:description" content="Paste a public repo URL and get a security scan summary in minutes. No signup, no card.">
 <meta name="twitter:image" content="https://api.braimsec.world/og.png">
 <style>
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap');
-.skel{border:1px solid #22304a;border-radius:12px;padding:18px;background:#101a2c;margin:12px 0}.skel i{display:block;height:13px;border-radius:6px;background:linear-gradient(90deg,#0d1626 25%,#1a2740 50%,#0d1626 75%);background-size:200% 100%;animation:sk 1.4s ease infinite;margin-bottom:11px}.skel i:last-child{width:55%;margin:0}@keyframes sk{from{background-position:200% 0}to{background-position:-200% 0}}@media(prefers-reduced-motion:reduce){.skel i{animation:none}}footer{border-top:1px solid #22304a;margin-top:36px;padding-top:18px;font-size:13.5px;color:#93a1b5;line-height:2}a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #3fb950;outline-offset:3px}
-body{font-family:'IBM Plex Sans Arabic',system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;background:#0a1120;color:#eaf0f8;line-height:1.7;
+.skel{border:1px solid #2a3358;border-radius:8px;padding:18px;background:#121833;margin:12px 0}.skel i{display:block;height:13px;border-radius:6px;background:linear-gradient(90deg,#0b1020 25%,#1b2350 50%,#0b1020 75%);background-size:200% 100%;animation:sk 1.4s ease infinite;margin-bottom:11px}.skel i:last-child{width:55%;margin:0}@keyframes sk{from{background-position:200% 0}to{background-position:-200% 0}}@media(prefers-reduced-motion:reduce){.skel i{animation:none}}footer{border-top:1px solid #2a3358;margin-top:36px;padding-top:18px;font-size:13.5px;color:#93a1b5;line-height:2}a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #8fb0ff;outline-offset:3px}
+body{font-family:system-ui,sans-serif;background:#0b1020;color:#e6e9f5;
 margin:0;display:flex;justify-content:center;padding:40px 16px}
 main{max-width:640px;width:100%}
 h1{font-size:26px} p.sub{color:#9aa3c7}
 form{display:flex;gap:8px;margin:20px 0}
-input{flex:1;padding:12px;border-radius:10px;border:1px solid #22304a;
-background:#101a2c;color:#eaf0f8;font-size:15px}
-button{padding:12px 18px;border:0;border-radius:10px;background:#3fb950;
-color:#04120a;font-weight:700;font-size:15px;cursor:pointer}
+input{flex:1;padding:12px;border-radius:8px;border:1px solid #2a3358;
+background:#121833;color:#e6e9f5;font-size:15px}
+button{padding:12px 18px;border:0;border-radius:8px;background:#4f6df5;
+color:#fff;font-size:15px;cursor:pointer}
 button:disabled{opacity:.5}
 .chip{display:inline-block;padding:2px 10px;border-radius:99px;margin:2px;
-background:#101a2c;font-size:13px}
-.finding{border:1px solid #22304a;background:#101a2c;border-radius:10px;padding:10px 12px;
+background:#1b2350;font-size:13px}
+.finding{border:1px solid #2a3358;border-radius:8px;padding:10px 12px;
 margin:8px 0;font-size:14px}
 .finding b{color:#ffb4b4} code{color:#9fd0ff}
-#status{margin:14px 0;color:#c8ceea} a{color:#3fb950}
-#pbar{display:none;height:10px;border-radius:99px;background:#101a2c;overflow:hidden;margin:12px 0}
-#pfill{height:100%;width:0;border-radius:99px;background:#3fb950;transition:width 1.4s ease}
+#status{margin:14px 0;color:#c8ceea} a{color:#8fb0ff}
+#pbar{display:none;height:10px;border-radius:99px;background:#1b2350;overflow:hidden;margin:12px 0}
+#pfill{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#4f6df5,#8fb0ff);transition:width 1.4s ease}
 .priv{font-size:13px;color:#8b93b8;margin:4px 0 0;line-height:1.6}
 .counter{font-size:14px;color:#c8ceea;margin:14px 0 0}
 #faq{margin-top:26px} #faq h3{font-size:16px;color:#e6e9f5}
-details{border:1px solid #22304a;background:#101a2c;border-radius:8px;padding:10px 12px;margin:8px 0;font-size:14px}
+details{border:1px solid #2a3358;border-radius:8px;padding:10px 12px;margin:8px 0;font-size:14px}
 summary{cursor:pointer;font-weight:600;color:#c8ceea}
 details p{color:#9aa3c7;margin:8px 0 2px;line-height:1.6}
-.btn2{padding:10px 14px;border:1px solid #22304a;border-radius:10px;background:#101a2c;color:#eaf0f8;font-size:14px;cursor:pointer;margin:4px 4px 0 0}
-#lang-btn{position:fixed;top:12px;inset-inline-end:12px;background:#101a2c;
-border:1px solid #22304a;color:#e6e9f5;padding:8px 14px;border-radius:99px;
+.btn2{padding:10px 14px;border:1px solid #2a3358;border-radius:8px;background:#1b2350;color:#e6e9f5;font-size:14px;cursor:pointer;margin:4px 4px 0 0}
+#lang-btn{position:fixed;top:12px;inset-inline-end:12px;background:#1b2350;
+border:1px solid #2a3358;color:#e6e9f5;padding:8px 14px;border-radius:99px;
 font-size:13px;cursor:pointer}
 #steps{display:flex;gap:8px;list-style:none;padding:0;margin:16px 0;font-size:13px;color:#8b93b8}
-#steps li{flex:1;text-align:center;padding:8px 4px;border:1px solid #22304a;border-radius:10px;background:#101a2c}
-#steps li[aria-current="step"]{color:#fff;border-color:#3fb950;background:#0d1626}
-.box{border:1px solid #22304a;border-radius:12px;padding:14px;margin:14px 0;background:#101a2c;font-size:14px;line-height:1.7}
+#steps li{flex:1;text-align:center;padding:8px 4px;border:1px solid #2a3358;border-radius:8px}
+#steps li[aria-current="step"]{color:#fff;border-color:#4f6df5;background:#16204d}
+.box{border:1px solid #2a3358;border-radius:10px;padding:14px;margin:14px 0;background:#101736;font-size:14px;line-height:1.7}
 #errbox{display:none;border-color:#8a5a2b;background:#241a10}
-#draftbox{display:none;border-color:#3fb950}
+#draftbox{display:none;border-color:#4f6df5}
 .num{direction:ltr;unicode-bidi:isolate}
 </style></head><body>
 <button id="lang-btn">عربي</button>
@@ -5666,7 +5664,7 @@ o.innerHTML=h+(j.top_findings||[]).map(x=>
 +"<b>"+T("cta_t")+"</b><br>"
 +'<span style="color:#9aa3c7;font-size:14px">'+T("cta_d")+"</span>"
 +'<form id="lead-f" style="display:flex;gap:8px;margin-top:10px">'
-+'<input id="lead-e" type="email" required dir="ltr" autocomplete="email" placeholder="you@company.com" style="flex:1;padding:10px;border-radius:8px;border:1px solid #22304a;background:#0b1020;color:#e6e9f5">'
++'<input id="lead-e" type="email" required dir="ltr" autocomplete="email" placeholder="you@company.com" style="flex:1;padding:10px;border-radius:8px;border:1px solid #2a3358;background:#0b1020;color:#e6e9f5">'
 +'<button type="submit">'+T("cta_b")+"</button></form>"
 +'<div id="lead-m" role="status" aria-live="polite" style="margin-top:8px;font-size:14px"></div></div>'
 +'<div style="margin-top:10px"><button class="btn2" id="rs-b">'+T("rescan")+"</button>"
