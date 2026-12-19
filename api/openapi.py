@@ -781,6 +781,75 @@ _doc("POST", "/api/certificates/{cert_number}/revoke",
          "429": _err429(),
      })
 
+_doc("POST", "/api/track",
+     tag="Analytics",
+     summary="Record a website event (public beacon)",
+     description=("First-party, privacy-light analytics beacon sent by "
+                  "braimsec.world. Stores only the event name (fixed "
+                  "allow-list), page path, referrer domain, a random "
+                  "browser-held visitor id, and a coarse mobile/desktop "
+                  "class — never IP, user agent, or input contents. "
+                  "Unknown fields are rejected. CORS: braimsec.world "
+                  "only."),
+     auth="public", min_role=None, org_scope=False, rate_limit="60/minute",
+     params=[],
+     request_body=_body(
+         "One anonymous website event.",
+         {"event": "pageview", "path": "/pricing.html",
+          "referrer_domain": "google.com",
+          "visitor_id": "9f8e7d6c-5b4a-3928-1706-f5e4d3c2b1a0",
+          "device": "mobile"}),
+     responses={
+         "204": _resp("Event recorded (no content)."),
+         "400": _err400("event: one of ('pageview', ...)"),
+         "413": _err413(),
+         "429": _err429(),
+     })
+
+_doc("GET", "/api/analytics/summary",
+     tag="Analytics",
+     summary="Visitor dashboard numbers (owner key only)",
+     description=("Unique visitors and pageviews for today (Asia/Beirut), "
+                  "the last 7 days, and the last 30 days, plus top pages, "
+                  "event breakdown, top referrer domains, device split, "
+                  "and the 50 most recent events. Platform master key "
+                  "only — customer keys get 403."),
+     auth="key", min_role="owner", org_scope=True, rate_limit="30/minute",
+     params=[],
+     request_body=None,
+     responses={
+         "200": _resp("Analytics summary.",
+                      {"today": {"visitors": 3, "pageviews": 5,
+                                 "events": 7},
+                       "last_7_days": {"visitors": 12, "pageviews": 30,
+                                       "events": 41},
+                       "last_30_days": {"visitors": 40, "pageviews": 120,
+                                        "events": 150},
+                       "top_pages": [{"path": "/", "pageviews": 60}],
+                       "recent": []}),
+         "401": _err401(),
+         "403": _err403("Analytics summary requires the platform owner "
+                        "key"),
+         "429": _err429(),
+     })
+
+_doc("GET", "/analytics",
+     tag="Analytics",
+     summary="Visitor dashboard page (HTML, Arabic)",
+     description=("Owner dashboard shell in Arabic. The page itself "
+                  "holds no data: numbers load from "
+                  "/api/analytics/summary only after the master key is "
+                  "entered (kept in sessionStorage for the tab)."),
+     auth="public", min_role=None, org_scope=False, rate_limit="30/minute",
+     params=[],
+     request_body=None,
+     responses={
+         "200": _resp("HTML dashboard page.",
+                      {"note": "text/html Arabic dashboard"},
+                      content_type="text/html"),
+         "429": _err429(),
+     })
+
 _doc("GET", "/api/scans/{scan_id}/report.pdf",
      tag="Reports",
      summary="Scan PDF report",
