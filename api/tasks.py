@@ -748,6 +748,19 @@ def _run_scan_impl(task_self, scan_id: str, target_dir: str,
         except Exception:  # noqa: BLE001
             log.exception("pr comment posting failed for scan %s",
                           scan_id)
+        # Automatic security certificate: issued only when the scan
+        # completed with no critical/high findings (certificates.py
+        # enforces eligibility + idempotency). Best-effort: a
+        # certificate failure must never break scan completion.
+        try:
+            from certificates import issue_for_scan  # noqa: E402
+            cert = issue_for_scan(scan_id)
+            if cert:
+                log.info("certificate %s issued for scan %s",
+                         cert["cert_number"], scan_id)
+        except Exception:  # noqa: BLE001
+            log.exception("certificate issuance failed for scan %s",
+                          scan_id)
 
 
 @celery_app.task(name="braimsec.run_ai_review", bind=True, max_retries=2,
