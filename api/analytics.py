@@ -27,6 +27,13 @@ EVENTS = (
     "whatsapp_click",
     "news_click",
     "docs_click",
+    # Trial funnel (step started/completed/failed/cancelled + retry).
+    # Event name + path only — never the repo URL or email typed.
+    "trial_step_start",
+    "trial_step_complete",
+    "trial_step_fail",
+    "trial_cancel",
+    "trial_retry",
 )
 DEVICES = ("mobile", "desktop")
 _FIELDS = {"event", "path", "referrer_domain", "visitor_id", "device"}
