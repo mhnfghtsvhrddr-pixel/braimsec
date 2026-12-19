@@ -559,6 +559,26 @@ CREATE INDEX IF NOT EXISTS idx_analytics_time
     ON analytics_events(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_analytics_event_time
     ON analytics_events(event, created_at DESC);
+-- Dashboard-only password login (api/analytics.py). Only a salted
+-- scrypt hash of the password, SHA-256 hashes of one-time setup
+-- tokens, and SHA-256 hashes of short-lived session tokens are
+-- stored — never plaintext secrets.
+CREATE TABLE IF NOT EXISTS analytics_auth (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    password_hash TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS analytics_setup_tokens (
+    token_hash TEXT PRIMARY KEY,
+    expires_at TEXT NOT NULL,
+    used_at TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS analytics_sessions (
+    token_hash TEXT PRIMARY KEY,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 """
 
 
