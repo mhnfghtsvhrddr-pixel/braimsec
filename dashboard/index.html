@@ -1545,6 +1545,12 @@ const I18N = {
   "err.http": "خطأ ",
   "auth.out": "(خروج)",
   "scans.empty": "لا توجد فحوصات بعد — ابدأ أول فحص لك!",
+  "onb.title": "أهلاً فيك بمنصة BraimSec — خلّينا نبدأ",
+  "onb.s1": "إنشاء الحساب وبدء تجربة Pro المجانية 7 أيام",
+  "onb.s2": "تشغيل أول فحص على الكود",
+  "onb.s3": "مراجعة التقرير — والفحص النظيف يمنحك شهادة أمان تلقائية",
+  "onb.cta": "ابدأ أول فحص",
+  "onb.progress": "تقدم البدء: خطوة من 3",
   "scans.count": "{n} نتيجة",
   "scans.key_hint": "تأكد من إدخال مفتاح API صحيح أعلى الصفحة.",
   "cards.total": "إجمالي النتائج",
@@ -2219,6 +2225,12 @@ const I18N = {
   "err.http": "Error ",
   "auth.out": "(sign out)",
   "scans.empty": "No scans yet — start your first scan!",
+  "onb.title": "Welcome to BraimSec — let's get started",
+  "onb.s1": "Account created, 7-day free Pro trial started",
+  "onb.s2": "Run your first code scan",
+  "onb.s3": "Review the report — a clean scan earns an automatic security certificate",
+  "onb.cta": "Start your first scan",
+  "onb.progress": "Getting started: 1 of 3 steps done",
   "scans.count": "{n} findings",
   "scans.key_hint": "Make sure you entered a valid API key at the top of the page.",
   "cards.total": "Total findings",
@@ -2645,7 +2657,21 @@ async function loadScans() {
   if (!scans) return;
   const el = document.getElementById("scans-list");
   if (!scans.length) {
-    el.innerHTML = `<div class="empty"><div class="big">🔍</div><p>${t("scans.empty")}</p></div>`;
+    el.innerHTML = `<div class="empty" role="region" aria-label="${t("onb.title")}">
+      <div class="big" aria-hidden="true">🛡️</div>
+      <h3>${t("onb.title")}</h3>
+      <div role="progressbar" aria-valuemin="0" aria-valuemax="3" aria-valuenow="1"
+           aria-label="${t("onb.progress")}"
+           style="height:8px;background:var(--border);border-radius:4px;max-width:420px;margin:1rem auto">
+        <div style="height:8px;width:33%;background:#3fb950;border-radius:4px"></div>
+      </div>
+      <ol style="text-align:start;max-width:420px;margin:0 auto 1rem;line-height:2">
+        <li>✅ ${t("onb.s1")}</li>
+        <li>⬜ ${t("onb.s2")}</li>
+        <li>⬜ ${t("onb.s3")}</li>
+      </ol>
+      <button class="btn" onclick="openModal()">${t("onb.cta")}</button>
+    </div>`;
     return;
   }
   el.innerHTML = scans.map(s => `
