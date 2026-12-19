@@ -542,6 +542,23 @@ CREATE TABLE IF NOT EXISTS certificates (
 );
 CREATE INDEX IF NOT EXISTS idx_certificates_org ON certificates(org_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_certificates_scan ON certificates(scan_id);
+-- First-party website analytics (api/analytics.py). Privacy-light by
+-- design: no IP, no user agent, no input contents — only a random
+-- browser-held visitor id, the page path, the referrer domain, and a
+-- coarse mobile/desktop class.
+CREATE TABLE IF NOT EXISTS analytics_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    event TEXT NOT NULL,
+    path TEXT NOT NULL,
+    referrer_domain TEXT NOT NULL DEFAULT '',
+    visitor_id TEXT NOT NULL,
+    device TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_analytics_time
+    ON analytics_events(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_analytics_event_time
+    ON analytics_events(event, created_at DESC);
 """
 
 
