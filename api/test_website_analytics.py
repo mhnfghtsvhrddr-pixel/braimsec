@@ -195,3 +195,120 @@ def test_dashboard_page_is_arabic_shell(_clean_analytics):
     assert "لوحة زوار BraimSec" in r.text
     assert "sessionStorage" in r.text
     assert main.API_KEY not in r.text
+
+
+@pytest.fixture()
+def _clean_auth():
+    main.limiter._storage.reset()
+    db = get_db()
+    try:
+        db.execute("DELETE FROM analytics_auth")
+        db.execute("DELETE FROM analytics_setup_tokens")
+        db.execute("DELETE FROM analytics_sessions")
+        db.commit()
+    finally:
+        db.close()
+    yield
+    db = get_db()
+    try:
+        db.execute("DELETE FROM analytics_auth")
+        db.execute("DELETE FROM analytics_setup_tokens")
+        db.execute("DELETE FROM analytics_sessions")
+        db.commit()
+    finally:
+        db.close()
+    main.limiter._storage.reset()
+
+
+def test_setup_login_and_summary_session(_clean_auth):
+    token = analyticsmod.create_setup_token()
+    r = client.post("/api/analytics/setup",
+                    json={"token": token, "password": "easy-pass-123"})
+    assert r.status_code == 200
+    # Token is one-time.
+    r = client.post("/api/analytics/setup",
+                    json={"token": token, "password": "other-pass-123"})
+    assert r.status_code == 401
+    # Password stored hashed, never plaintext.
+    db = get_db()
+    try:
+        stored = db.execute(
+            "SELECT password_hash FROM analytics_auth WHERE id=1"
+        ).fetchone()["password_hash"]
+    finally:
+        db.close()
+    assert stored.startswith("scrypt$")
+    assert "easy-pass-123" not in stored
+    # Wrong password rejected, right one issues a session.
+    assert client.post("/api/analytics/login",
+                       json={"password": "wrong-pass"}).status_code == 401
+    r = client.post("/api/analytics/login",
+                    json={"password": "easy-pass-123"})
+    assert r.status_code == 200
+    session = r.json()["session"]
+    r = client.get("/api/analytics/summary",
+                   headers={"X-Analytics-Session": session})
+    assert r.status_code == 200
+    assert client.get(
+        "/api/analytics/summary",
+        headers={"X-Analytics-Session": "bogus"}).status_code == 401
+    # Master key still works.
+    assert client.get("/api/analytics/summary",
+                      headers=MASTER).status_code == 200
+
+
+def test_setup_expired_and_short_password(_clean_auth):
+    old = datetime.now(timezone.utc) - timedelta(minutes=31)
+    token = analyticsmod.create_setup_token(now=old)
+    r = client.post("/api/analytics/setup",
+                    json={"token": token, "password": "easy-pass-123"})
+    assert r.status_code == 401
+    token = analyticsmod.create_setup_token()
+    r = client.post("/api/analytics/setup",
+                    json={"token": token, "password": "short"})
+    assert r.status_code == 400
+    # Short-password failure does not consume the token.
+    r = client.post("/api/analytics/setup",
+                    json={"token": token, "password": "easy-pass-123"})
+    assert r.status_code == 200
+
+
+def test_setup_reset_requires_master_key(_clean_auth):
+    token = analyticsmod.create_setup_token()
+    assert client.post(
+        "/api/analytics/setup",
+        json={"token": token, "password": "first-pass-123"}
+    ).status_code == 200
+    token2 = analyticsmod.create_setup_token()
+    r = client.post("/api/analytics/setup",
+                    json={"token": token2, "password": "second-pass-123"})
+    assert r.status_code == 409
+    r = client.post("/api/analytics/setup",
+                    json={"token": token2, "password": "second-pass-123"},
+                    headers=MASTER)
+    assert r.status_code == 200
+    assert client.post("/api/analytics/login",
+                       json={"password": "first-pass-123"}
+                       ).status_code == 401
+    assert client.post("/api/analytics/login",
+                       json={"password": "second-pass-123"}
+                       ).status_code == 200
+
+
+def test_login_rate_limited(_clean_auth):
+    token = analyticsmod.create_setup_token()
+    client.post("/api/analytics/setup",
+                json={"token": token, "password": "easy-pass-123"})
+    main.limiter._storage.reset()
+    codes = [client.post("/api/analytics/login",
+                         json={"password": "wrong-pass"}).status_code
+             for _ in range(7)]
+    assert codes[:5] == [401] * 5
+    assert 429 in codes[5:]
+
+
+def test_setup_page_shell(_clean_auth):
+    r = client.get("/analytics/setup?token=whatever")
+    assert r.status_code == 200
+    assert "إعداد كلمة سر اللوحة" in r.text
+    assert r.headers.get("referrer-policy") == "no-referrer"
