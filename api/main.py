@@ -98,7 +98,8 @@ from billing import (  # noqa: E402
     create_project, delete_project, effective_plan, ensure_owner_org,
     ensure_subscription, get_subscription, list_plans, list_projects,
     provision_key, quota_check, quota_status, record_usage,
-    revoke_key, role_rank, rotate_key, run_expiry, seed_plans, start_trial,
+    delete_org_data, revoke_key, role_rank, rotate_key, run_expiry,
+    seed_plans, start_trial,
     usage_count, verify_key,
 )
 import nowpayments_pay as nowpay  # noqa: E402
@@ -5337,7 +5338,14 @@ def trial_funnel_stats(request: Request):
 
 @app.get("/trial", response_class=HTMLResponse)
 def trial_page(request: Request):
-    """Minimal public page for the no-signup trial scan."""
+    """Public no-signup trial scan page.
+
+    Error/fallback states: calm message + retry that keeps progress;
+    draft (repo/email/scan id/step) in localStorage so a dropped
+    connection loses nothing; back / save-and-exit / resume; honest
+    cancel + data text; funnel events via first-party analytics
+    (event name + path only, never typed contents).
+    """
     return """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -5381,132 +5389,314 @@ details p{color:#9aa3c7;margin:8px 0 2px;line-height:1.6}
 #lang-btn{position:fixed;top:12px;inset-inline-end:12px;background:#1b2350;
 border:1px solid #2a3358;color:#e6e9f5;padding:8px 14px;border-radius:99px;
 font-size:13px;cursor:pointer}
+#steps{display:flex;gap:8px;list-style:none;padding:0;margin:16px 0;font-size:13px;color:#8b93b8}
+#steps li{flex:1;text-align:center;padding:8px 4px;border:1px solid #2a3358;border-radius:8px}
+#steps li[aria-current="step"]{color:#fff;border-color:#4f6df5;background:#16204d}
+.box{border:1px solid #2a3358;border-radius:10px;padding:14px;margin:14px 0;background:#101736;font-size:14px;line-height:1.7}
+#errbox{display:none;border-color:#8a5a2b;background:#241a10}
+#draftbox{display:none;border-color:#4f6df5}
+.num{direction:ltr;unicode-bidi:isolate}
 </style></head><body>
 <button id="lang-btn">عربي</button>
 <main>
-<h1 id="t-h1">\U0001f6e1\U0000fe0f BraimSec — free trial scan</h1>
+<h1 id="t-h1">🛡️ BraimSec — free trial scan</h1>
 <p class="sub" id="t-sub"></p>
+<ol id="steps" aria-label="Trial steps">
+<li id="step-1" aria-current="step"></li>
+<li id="step-2"></li>
+<li id="step-3"></li>
+</ol>
 <p class="priv" id="t-priv"></p>
+<p class="priv" id="t-secure" role="note"></p>
 <p class="counter" id="t-count"></p>
-<form id="f"><input id="u" type="url" required
-placeholder="https://github.com/owner/repo">
+<div class="box" id="draftbox" role="status">
+<span id="draft-msg"></span><br>
+<button class="btn2" id="draft-resume" type="button"></button>
+<button class="btn2" id="draft-clear" type="button"></button>
+</div>
+<form id="f"><label class="priv" for="u" id="t-url-label"></label>
+<input id="u" type="url" required dir="ltr" autocomplete="off" spellcheck="false"
+placeholder="https://github.com/owner/repo" aria-describedby="t-limits">
 <button id="b" type="submit">Scan</button></form>
-<p><button class="btn2" id="demo-b" type="button">\u26a1</button></p>
-<div id="status"></div>
-<div id="pbar"><div id="pfill"></div></div><div id="out"></div>
+<p><button class="btn2" id="demo-b" type="button">⚡</button>
+<button class="btn2" id="back-b" type="button" hidden></button>
+<button class="btn2" id="save-exit-b" type="button"></button>
+<button class="btn2" id="stop-b" type="button" hidden></button></p>
+<div id="status" role="status" aria-live="polite"></div>
+<div class="box" id="errbox" role="alert">
+<span id="err-msg"></span><br>
+<button class="btn2" id="retry-b" type="button"></button>
+</div>
+<div id="pbar" role="progressbar" aria-valuemin="0" aria-valuemax="100"
+aria-valuenow="0" aria-label="Scan progress"><div id="pfill"></div></div>
+<div id="out"></div>
+<div class="box" id="t-terms"></div>
+<div class="box" id="wa-box">
+<span id="wa-msg"></span><br>
+<a class="btn2" id="wa-link" target="_blank" rel="noopener"
+href="https://wa.me/96176084582?text=%D8%A3%D9%87%D9%84%D8%A7%D9%8B%20BraimSec%D8%8C%20%D8%A8%D8%AF%D9%8A%20%D9%85%D8%B3%D8%A7%D8%B9%D8%AF%D8%A9%20%D8%A8%D8%A7%D9%84%D8%AA%D8%AC%D8%B1%D8%A8%D8%A9%20%D8%A7%D9%84%D9%85%D8%AC%D8%A7%D9%86%D9%8A%D8%A9"></a>
+<span id="wa-loading" role="status" aria-live="polite"></span>
+</div>
 <p class="sub" id="t-limits"></p>
 <div id="faq"><h3 id="t-faq-t"></h3>
 <details><summary id="t-fq1"></summary><p id="t-fa1"></p></details>
 <details><summary id="t-fq2"></summary><p id="t-fa2"></p></details>
 <details><summary id="t-fq3"></summary><p id="t-fa3"></p></details>
 <details><summary id="t-fq4"></summary><p id="t-fa4"></p></details>
+<details><summary id="t-fq5"></summary><p id="t-fa5"></p></details>
+<details><summary id="t-fq6"></summary><p id="t-fa6"></p></details>
 </div>
 <script>
 const STR={
 en:{sub:"Paste a public GitHub or GitLab repository URL and get a security scan summary in a few minutes. No signup, no card.",
-scan:"Scan",limits:'Trial limits: 3 scans per network per day. The full report with fix suggestions needs a <a href="/">free account</a>.',
-starting:"Starting scan\u2026",complete:"\u2705 Scan complete",findings:"findings in",
-failed:"\u274c Scan failed: ",scanning:"\u23f3 Scanning",cantake:"(this can take a few minutes)",
+scan:"Scan",limits:'Trial limits: <span class="num">3</span> scans per network per day. The full report with fix suggestions needs a <a href="/">free account</a>.',
+starting:"Starting scan…",complete:"✅ Scan complete",findings:"findings in",
+failed:"The scan could not complete. Your input is saved below — you can retry without retyping.",
+scanning:"⏳ Scanning",cantake:"(this can take a few minutes)",
+slow:"Still working — larger repos take longer. You can leave this page; your draft is saved and you can resume from the same point.",
 cta_t:"Want the full report?",cta_d:"Leave your email and get the complete findings with AI fix suggestions.",
-cta_b:"Send me the report",sending:"Sending\u2026",cta_ok:"Done \u2014 we will be in touch soon.",
-neterr:"Network error: ",err:"Error: ",privacy:"\U0001f512 Privacy: we clone, scan, then delete — your code is never stored.",checks:"100+ checks: leaked secrets, injection flaws, insecure configs & more.",counter:"\U0001f525 {n} free trial scans completed so far",counter_early:"\U0001f331 Be among the first to try the free scan",rescan:"\U0001f501 Rescan",share:"\U0001f517 Share report",copied:"Link copied \u2713",demo:"\u26a1 Try a demo repo",faq_t:"Common questions",fq1:"What happens to my code?",fa1:"We shallow-clone the repo, run the scan, then delete everything. Your code is never stored or used for anything else.",fq2:"What are the trial limits?",fa2:"3 scans per network per day. Each scan shows severity counts and the top 5 findings.",fq3:"How long does a scan take?",fa3:"Usually a few minutes depending on repo size. You can watch the progress live on this page.",fq4:"What do I get with a free account?",fa4:"The full findings list (up to 100), AI fix suggestions for each issue, and a PDF report \u2014 every plan starts with a 7-day free trial.",toggle:"\u0639\u0631\u0628\u064a"},
-ar:{sub:"\u0627\u0644\u0635\u0642 \u0631\u0627\u0628\u0637 \u0645\u0633\u062a\u0648\u062f\u0639 \u0639\u0627\u0645 \u0639\u0644\u0649 GitHub \u0623\u0648 GitLab \u0648\u0627\u062d\u0635\u0644 \u0639\u0644\u0649 \u0645\u0644\u062e\u0635 \u0641\u062d\u0635 \u0623\u0645\u0646\u064a \u062e\u0644\u0627\u0644 \u062f\u0642\u0627\u0626\u0642. \u0628\u0644\u0627 \u062a\u0633\u062c\u064a\u0644\u060c \u0628\u0644\u0627 \u0628\u0637\u0627\u0642\u0629.",
-scan:"\u0627\u0641\u062d\u0635",limits:'\u062d\u062f\u0648\u062f \u0627\u0644\u062a\u062c\u0631\u0628\u0629: 3 \u0641\u062d\u0648\u0635\u0627\u062a \u0644\u0643\u0644 \u0634\u0628\u0643\u0629 \u064a\u0648\u0645\u064a\u0627\u064b. \u0627\u0644\u062a\u0642\u0631\u064a\u0631 \u0627\u0644\u0643\u0627\u0645\u0644 \u0645\u0639 \u0627\u0642\u062a\u0631\u0627\u062d\u0627\u062a \u0627\u0644\u0625\u0635\u0644\u0627\u062d \u064a\u062a\u0637\u0644\u0628 <a href=\"/\">\u062d\u0633\u0627\u0628\u0627\u064b \u0645\u062c\u0627\u0646\u064a\u0627\u064b</a>.',
-starting:"\u062c\u0627\u0631\u064d \u0628\u062f\u0621 \u0627\u0644\u0641\u062d\u0635\u2026",complete:"\u2705 \u0627\u0643\u062a\u0645\u0644 \u0627\u0644\u0641\u062d\u0635",findings:"\u0646\u062a\u064a\u062c\u0629 \u0641\u064a",
-failed:"\u274c \u0641\u0634\u0644 \u0627\u0644\u0641\u062d\u0635: ",scanning:"\u23f3 \u062c\u0627\u0631\u064d \u0641\u062d\u0635",cantake:"(\u0642\u062f \u064a\u0633\u062a\u063a\u0631\u0642 \u0628\u0636\u0639 \u062f\u0642\u0627\u0626\u0642)",
-cta_t:"\u062a\u0631\u064a\u062f \u0627\u0644\u062a\u0642\u0631\u064a\u0631 \u0627\u0644\u0643\u0627\u0645\u0644\u061f",cta_d:"\u0627\u062a\u0631\u0643 \u0628\u0631\u064a\u062f\u0643 \u0627\u0644\u0625\u0644\u0643\u062a\u0631\u0648\u0646\u064a \u0648\u0627\u062d\u0635\u0644 \u0639\u0644\u0649 \u0643\u0644 \u0627\u0644\u0646\u062a\u0627\u0626\u062c \u0645\u0639 \u0627\u0642\u062a\u0631\u0627\u062d\u0627\u062a \u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064a.",
-cta_b:"\u0623\u0631\u0633\u0644 \u0644\u064a \u0627\u0644\u062a\u0642\u0631\u064a\u0631",sending:"\u062c\u0627\u0631\u064d \u0627\u0644\u0625\u0631\u0633\u0627\u0644\u2026",cta_ok:"\u062a\u0645 \u2014 \u0633\u0646\u062a\u0648\u0627\u0635\u0644 \u0645\u0639\u0643 \u0642\u0631\u064a\u0628\u0627\u064b.",
-neterr:"\u062e\u0637\u0623 \u0634\u0628\u0643\u0629: ",err:"\u062e\u0637\u0623: ",privacy:"\U0001f512 \u062e\u0635\u0648\u0635\u064a\u062a\u0643: \u0646\u0646\u0633\u062e \u0627\u0644\u0645\u0633\u062a\u0648\u062f\u0639\u060c \u0646\u0641\u062d\u0635\u0647\u060c \u062b\u0645 \u0646\u062d\u0630\u0641\u0647 — \u0643\u0648\u062f\u0643 \u0644\u0627 \u064a\u064f\u062e\u0632\u064e\u0651\u0646 \u0623\u0628\u062f\u0627\u064b.",checks:"\u0623\u0643\u062b\u0631 \u0645\u0646 100 \u0641\u062d\u0635: \u0623\u0633\u0631\u0627\u0631 \u0645\u0633\u0631\u064e\u0651\u0628\u0629\u060c \u062b\u063a\u0631\u0627\u062a \u062d\u0642\u0646\u060c \u0625\u0639\u062f\u0627\u062f\u0627\u062a \u063a\u064a\u0631 \u0622\u0645\u0646\u0629 \u0648\u0627\u0644\u0645\u0632\u064a\u062f.",counter:"\u1f525 {n} \u0641\u062d\u0635\u0627\u064b \u062a\u062c\u0631\u064a\u0628\u064a\u0627\u064b \u0645\u062c\u0627\u0646\u064a\u0627\u064b \u062d\u062a\u0649 \u0627\u0644\u0622\u0646",counter_early:"\u1f331 \u0643\u0646 \u0645\u0646 \u0623\u0648\u0627\u0626\u0644 \u0645\u0646 \u064a\u062c\u0631\u0651\u0628 \u0627\u0644\u0641\u062d\u0635 \u0627\u0644\u0645\u062c\u0627\u0646\u064a",rescan:"\u1f501 \u0625\u0639\u0627\u062f\u0629 \u0627\u0644\u0641\u062d\u0635",share:"\u1f517 \u0645\u0634\u0627\u0631\u0643\u0629 \u0627\u0644\u062a\u0642\u0631\u064a\u0631",copied:"\u062a\u0645 \u0646\u0633\u062e \u0627\u0644\u0631\u0627\u0628\u0637 \u2713",demo:"\u26a1 \u062c\u0631\u0651\u0628 \u0645\u0633\u062a\u0648\u062f\u0639\u0627\u064b \u062a\u062c\u0631\u064a\u0628\u064a\u0627\u064b",faq_t:"\u0623\u0633\u0626\u0644\u0629 \u0634\u0627\u0626\u0639\u0629",fq1:"\u0634\u0648 \u0628\u064a\u0635\u064a\u0631 \u0628\u0627\u0644\u0643\u0648\u062f \u062a\u0628\u0639\u064a\u061f",fa1:"\u0645\u0646\u0646\u0633\u062e \u0627\u0644\u0645\u0633\u062a\u0648\u062f\u0639 \u0646\u0633\u062e\u0629 \u0633\u0637\u062d\u064a\u0629\u060c \u0645\u0646\u0634\u063a\u0651\u0644 \u0627\u0644\u0641\u062d\u0635\u060c \u062b\u0645 \u0645\u0646\u062d\u0630\u0641 \u0643\u0644 \u0634\u064a. \u0643\u0648\u062f\u0643 \u0644\u0627 \u064a\u064f\u062e\u0632\u064e\u0651\u0646 \u0623\u0628\u062f\u0627\u064b \u0648\u0644\u0627 \u064a\u064f\u0633\u062a\u062e\u062f\u0645 \u0644\u0623\u064a \u0634\u064a \u062b\u0627\u0646\u064d.",fq2:"\u0634\u0648 \u062d\u062f\u0648\u062f \u0627\u0644\u062a\u062c\u0631\u0628\u0629\u061f",fa2:"3 \u0641\u062d\u0648\u0635\u0627\u062a \u0644\u0643\u0644 \u0634\u0628\u0643\u0629 \u064a\u0648\u0645\u064a\u0627\u064b. \u0643\u0644 \u0641\u062d\u0635 \u0628\u064a\u0639\u0631\u0636 \u0639\u062f\u062f \u0627\u0644\u0646\u062a\u0627\u0626\u062c \u062d\u0633\u0628 \u0627\u0644\u062e\u0637\u0648\u0631\u0629 \u0648\u0623\u0647\u0645 5 \u0646\u062a\u0627\u0626\u062c.",fq3:"\u0642\u062f\u064a\u0634 \u0628\u064a\u0627\u062e\u062f \u0627\u0644\u0641\u062d\u0635\u061f",fa3:"\u0639\u0627\u062f\u0629 \u0628\u0636\u0639 \u062f\u0642\u0627\u0626\u0642 \u062d\u0633\u0628 \u062d\u062c\u0645 \u0627\u0644\u0645\u0633\u062a\u0648\u062f\u0639. \u0641\u064a\u0643 \u062a\u062a\u0627\u0628\u0639 \u0627\u0644\u062a\u0642\u062f\u0645 \u0645\u0628\u0627\u0634\u0631\u0629 \u0628\u0647\u0627\u0644\u0635\u0641\u062d\u0629.",fq4:"\u0634\u0648 \u0628\u062d\u0635\u0644 \u0645\u0639 \u062d\u0633\u0627\u0628 \u0645\u062c\u0627\u0646\u064a\u061f",fa4:"\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0646\u062a\u0627\u0626\u062c \u0627\u0644\u0643\u0627\u0645\u0644\u0629 (\u062d\u062a\u0649 100)\u060c \u0627\u0642\u062a\u0631\u0627\u062d\u0627\u062a \u0625\u0635\u0644\u0627\u062d \u0628\u0627\u0644\u0630\u0643\u0627\u0621 \u0627\u0644\u0627\u0635\u0637\u0646\u0627\u0639\u064a \u0644\u0643\u0644 \u062b\u063a\u0631\u0629\u060c \u0648\u062a\u0642\u0631\u064a\u0631 PDF \u2014 \u0643\u0644 \u0627\u0644\u062e\u0637\u0637 \u0628\u062a\u0628\u062f\u0623 \u0628\u062a\u062c\u0631\u0628\u0629 \u0645\u062c\u0627\u0646\u064a\u0629 7 \u0623\u064a\u0627\u0645.",toggle:"EN"}};
-const QS=new URLSearchParams(location.search);let LANG=(QS.get("lang")==="ar"||QS.get("lang")==="en")?QS.get("lang"):(localStorage.getItem("braimsec_trial_lang")||((navigator.language||"en").startsWith("ar")?"ar":"en"));
+cta_b:"Send me the report",sending:"Sending…",cta_ok:"Done — we will be in touch soon.",
+err_calm:"Something interrupted the connection. Nothing you typed is lost — press retry and we continue from the same point.",
+retry:"↻ Retry",back:"← Back to step 1",save_exit:"💾 Save draft & exit",
+saved:"Draft saved on this device. Come back any time and resume from the same point.",
+stop:"Stop watching",stopped:"Stopped watching. The scan may still finish on the server; your draft is kept so you can check again.",
+draft_found:"We found a saved draft from your last visit.",
+resume:"Resume where I left off",clear_draft:"Discard draft",
+url_label:"Public repository URL",
+steps:["1 · Repository","2 · Scan","3 · Report"],
+steps_label:"Trial steps",progress_label:"Scan progress",
+privacy:"🔒 Privacy: we clone, scan, then delete — your code is never stored.",
+secure:"🔐 Encrypted & secure connection: this page and the scan request travel over HTTPS (TLS), so nobody on the network can read them. Your code is deleted after the scan; only the findings summary (and your email, if you leave it) is kept. Entry points are rate-limited to stop abuse.",
+checks:"100+ checks: leaked secrets, injection flaws, insecure configs & more.",
+counter:"🔥 {n} free trial scans completed so far",counter_early:"🌱 Be among the first to try the free scan",
+rescan:"🔁 Rescan",share:"🔗 Share report",copied:"Link copied ✓",demo:"⚡ Try a demo repo",
+terms:"<b>Trial terms, exactly:</b> without an account — <span class='num'>3</span> scans per network per day, severity counts + top <span class='num'>5</span> findings, no card. With a free account — a <span class='num'>7</span>-day full-feature Pro trial starts at signup (no card). When it ends you fall back to free quotas automatically; nothing is charged and your data is kept. Upgrade any time from <a href='https://braimsec.world/pricing.html'>pricing</a>.",
+wa_msg:"Questions? Message us on WhatsApp — a human replies, starting with: «أهلاً فيك بمنصة BraimSec 👋 كيف فينا نساعدك؟» (no automatic messages are sent to you).",
+wa_b:"💬 WhatsApp us",wa_loading:"Opening WhatsApp…",
+faq_t:"Common questions",fq1:"What happens to my code?",fa1:"We shallow-clone the repo, run the scan, then delete everything. Your code is never stored or used for anything else.",
+fq2:"What are the trial limits?",fa2:"3 scans per network per day. Each scan shows severity counts and the top 5 findings.",
+fq3:"How long does a scan take?",fa3:"Usually a few minutes depending on repo size. You can watch the progress live on this page, or save your draft and come back.",
+fq4:"What do I get with a free account?",fa4:"The full findings list (up to 100), AI fix suggestions for each issue, and a PDF report — every account starts with a 7-day full-feature Pro trial, no card.",
+fq5:"How do I cancel instantly?",fa5:"No card is taken for the trial, so there is nothing to charge. With an account: open the dashboard, Billing tab, press «Cancel subscription» — it takes effect immediately, access continues until the trial/period end, then free quotas apply and your data is kept.",
+fq6:"How do I delete my account and data?",fa6:"In the dashboard Billing tab press «Delete account & data» and confirm by typing DELETE. Your account, keys, scans and findings are removed from the live database at once; encrypted backups rotate out within 7 daily copies. This cannot be undone.",
+toggle:"عربي"},
+ar:{sub:"الصق رابط مستودع عام على GitHub أو GitLab واحصل على ملخص فحص أمني خلال دقائق. بلا تسجيل، بلا بطاقة.",
+scan:"افحص",limits:'حدود التجربة: <span class="num">3</span> فحوصات لكل شبكة يومياً. التقرير الكامل مع اقتراحات الإصلاح يتطلب <a href="/">حساباً مجانياً</a>.',
+starting:"جارٍ بدء الفحص…",complete:"✅ اكتمل الفحص",findings:"نتيجة في",
+failed:"ما قدر الفحص يكتمل. إدخالك محفوظ تحت — فيك تعيد المحاولة بلا ما تكتب من جديد.",
+scanning:"⏳ جارٍ فحص",cantake:"(قد يستغرق بضع دقائق)",
+slow:"لسا شغال — المستودعات الكبيرة بتاخد وقت أطول. فيك تترك الصفحة؛ مسودتك محفوظة وبتكمل من نفس النقطة.",
+cta_t:"تريد التقرير الكامل؟",cta_d:"اترك بريدك الإلكتروني واحصل على كل النتائج مع اقتراحات الذكاء الاصطناعي.",
+cta_b:"أرسل لي التقرير",sending:"جارٍ الإرسال…",cta_ok:"تم — سنتواصل معك قريباً.",
+err_calm:"صار انقطاع بالاتصال. ما ضاع شي من إدخالك — اضغط إعادة المحاولة ومنكمل من نفس النقطة.",
+retry:"↻ إعادة المحاولة",back:"→ رجوع للخطوة 1",save_exit:"💾 احفظ المسودة واخرج",
+saved:"انحفظت المسودة على هالجهاز. ارجع أي وقت وكمل من نفس النقطة.",
+stop:"إيقاف المتابعة",stopped:"وقفت المتابعة. الفحص ممكن يكمل عالسيرفر؛ مسودتك محفوظة لتتحقق لاحقاً.",
+draft_found:"لقينا مسودة محفوظة من زيارتك الماضية.",
+resume:"كمل من وين وقفت",clear_draft:"احذف المسودة",
+url_label:"رابط المستودع العام",
+steps:["1 · المستودع","2 · الفحص","3 · التقرير"],
+steps_label:"خطوات التجربة",progress_label:"تقدم الفحص",
+privacy:"🔒 خصوصيتك: ننسخ المستودع، نفحصه، ثم نحذفه — كودك لا يُخزَّن أبداً.",
+secure:"🔐 اتصال مشفر وآمن: هالصفحة وطلب الفحص بينتقلوا عبر HTTPS (TLS)، فما حدا عالشبكة بيقدر يقراهن. كودك بينحذف بعد الفحص؛ بيبقى بس ملخص النتائج (وإيميلك إذا تركتو). نقاط الدخول محدودة المعدل لمنع إساءة الاستخدام.",
+checks:"أكثر من 100 فحص: أسرار مسرَّبة، ثغرات حقن، إعدادات غير آمنة والمزيد.",
+counter:"🔥 {n} فحصاً تجريبياً مجانياً حتى الآن",counter_early:"🌱 كن من أوائل من يجرّب الفحص المجاني",
+rescan:"🔁 إعادة الفحص",share:"🔗 مشاركة التقرير",copied:"تم نسخ الرابط ✓",demo:"⚡ جرّب مستودعاً تجريبياً",
+terms:"<b>شروط التجربة بدقة:</b> بلا حساب — <span class='num'>3</span> فحوصات لكل شبكة يومياً، عدد النتائج حسب الخطورة + أهم <span class='num'>5</span> نتائج، بلا بطاقة. مع حساب مجاني — تجربة Pro كاملة الميزات <span class='num'>7</span> أيام بتبدأ عند التسجيل (بلا بطاقة). بس تخلص بترجع تلقائياً لحدود الخطة المجانية؛ ما بينخصم شي وبياناتك بتبقى. الترقية أي وقت من <a href='https://braimsec.world/pricing.html'>الأسعار</a>.",
+wa_msg:"عندك سؤال؟ راسلنا واتساب — بيرد عليك إنسان، وبيبدأ بـ: «أهلاً فيك بمنصة BraimSec 👋 كيف فينا نساعدك؟» (ما منبعتلك رسائل تلقائية).",
+wa_b:"💬 راسلنا واتساب",wa_loading:"عم نفتح واتساب…",
+faq_t:"أسئلة شائعة",fq1:"شو بيصير بالكود تبعي؟",fa1:"مننسخ المستودع نسخة سطحية، منشغّل الفحص، ثم منحذف كل شي. كودك لا يُخزَّن أبداً ولا يُستخدم لأي شي ثانٍ.",
+fq2:"شو حدود التجربة؟",fa2:"3 فحوصات لكل شبكة يومياً. كل فحص بيعرض عدد النتائج حسب الخطورة وأهم 5 نتائج.",
+fq3:"قديش بياخد الفحص؟",fa3:"عادة بضع دقائق حسب حجم المستودع. فيك تتابع التقدم مباشرة بهالصفحة، أو تحفظ مسودتك وترجع.",
+fq4:"شو بحصل مع حساب مجاني؟",fa4:"قائمة النتائج الكاملة (حتى 100)، اقتراحات إصلاح بالذكاء الاصطناعي لكل ثغرة، وتقرير PDF — كل حساب بيبدأ بتجربة Pro كاملة 7 أيام، بلا بطاقة.",
+fq5:"كيف بلغي فوراً؟",fa5:"ما مناخد بطاقة بالتجربة، فما في شي ينخصم. مع حساب: افتح اللوحة، تبويب الاشتراك، اضغط «إلغاء الاشتراك فوراً» — بيتنفذ مباشرة، وبيبقى الوصول لنهاية التجربة/الفترة، بعدين حدود الخطة المجانية وبياناتك بتبقى.",
+fq6:"كيف بحذف حسابي وبياناتي؟",fa6:"بلوحة التحكم، تبويب الاشتراك، اضغط «حذف الحساب والبيانات» وأكّد بكتابة DELETE. حسابك ومفاتيحك وفحوصاتك ونتائجك بينحذفوا من قاعدة البيانات الحية فوراً؛ النسخ الاحتياطية المشفرة بتطلع من التداول خلال 7 نسخ يومية. هالشي ما بيتراجع.",
+toggle:"EN"}};
+const QS=new URLSearchParams(location.search);
+let LANG=(QS.get("lang")==="ar"||QS.get("lang")==="en")?QS.get("lang"):(localStorage.getItem("braimsec_trial_lang")||((navigator.language||"en").startsWith("ar")?"ar":"en"));
 const T=k=>(STR[LANG]&&STR[LANG][k])||STR.en[k]||k;
-let LASTN=null;
-function renderCount(){
-const el=document.getElementById("t-count");
+const $=id=>document.getElementById(id);
+let LASTN=null,PC=0,LASTU="",SCAN_ID="",STEP=1,POLLING=false,STARTED_AT=0,RETRY_FN=null;
+/* Funnel events: name + path only, never typed contents, no IP stored. */
+function track(ev){
+try{
+if(navigator.doNotTrack==="1"||window.doNotTrack==="1")return;
+let vid=localStorage.getItem("bs_vid");
+if(!vid){vid=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():"v"+Math.random().toString(36).slice(2,18);localStorage.setItem("bs_vid",vid);}
+const payload=JSON.stringify({event:ev,path:"/trial",referrer_domain:"",visitor_id:vid,
+device:((window.matchMedia&&matchMedia("(pointer: coarse)").matches)||window.innerWidth<768)?"mobile":"desktop"});
+if(navigator.sendBeacon&&navigator.sendBeacon("/api/track",new Blob([payload],{type:"text/plain"})))return;
+fetch("/api/track",{method:"POST",body:payload,keepalive:true,headers:{"Content-Type":"text/plain"}}).catch(()=>{});
+}catch(e){}}
+/* Draft: survives disconnects/reloads on this device only. */
+const DRAFT_KEY="braimsec_trial_draft";
+function saveDraft(extra){
+try{const d=Object.assign({repo:$("u").value||"",scan_id:SCAN_ID,step:STEP,ts:Date.now()},extra||{});
+localStorage.setItem(DRAFT_KEY,JSON.stringify(d));}catch(e){}}
+function loadDraft(){try{return JSON.parse(localStorage.getItem(DRAFT_KEY)||"null")}catch(e){return null}}
+function clearDraft(){try{localStorage.removeItem(DRAFT_KEY)}catch(e){}}
+function setStep(n){
+STEP=n;
+for(let i=1;i<=3;i++){const el=$("step-"+i);
+if(i===n)el.setAttribute("aria-current","step");else el.removeAttribute("aria-current");}
+$("back-b").hidden=n===1;saveDraft();}
+function showErr(retryFn){
+$("err-msg").textContent=T("err_calm");
+$("errbox").style.display="block";RETRY_FN=retryFn||null;
+$("retry-b").textContent=T("retry");}
+function hideErr(){$("errbox").style.display="none";RETRY_FN=null;}
+$("retry-b").addEventListener("click",()=>{track("trial_retry");hideErr();if(RETRY_FN)RETRY_FN();});
+window.addEventListener("offline",()=>showErr(()=>{if(SCAN_ID&&POLLING)poll(SCAN_ID);}));
+window.addEventListener("online",()=>hideErr());
+function renderCount(){const el=$("t-count");
 el.textContent=LASTN>=10?T("counter").replace("{n}",LASTN):T("counter_early");}
 function applyLang(){
 document.documentElement.lang=LANG;document.documentElement.dir=LANG==="ar"?"rtl":"ltr";
-document.getElementById("t-h1").textContent=LANG==="ar"?"\U0001f6e1\U0000fe0f BraimSec \u2014 \u0641\u062d\u0635 \u062a\u062c\u0631\u064a\u0628\u064a \u0645\u062c\u0627\u0646\u064a":"\U0001f6e1\U0000fe0f BraimSec \u2014 free trial scan";
-document.getElementById("t-sub").textContent=T("sub");
-document.getElementById("t-priv").textContent=T("privacy")+" "+T("checks");
-document.getElementById("b").textContent=T("scan");
-document.getElementById("t-limits").innerHTML=T("limits");
-document.getElementById("lang-btn").textContent=T("toggle");
-document.getElementById("demo-b").textContent=T("demo");
-document.getElementById("t-faq-t").textContent=T("faq_t");
-for(let i=1;i<=4;i++){document.getElementById("t-fq"+i).textContent=T("fq"+i);
-document.getElementById("t-fa"+i).textContent=T("fa"+i);}
+$("t-h1").textContent=LANG==="ar"?"🛡️ BraimSec — فحص تجريبي مجاني":"🛡️ BraimSec — free trial scan";
+$("t-sub").textContent=T("sub");
+$("t-priv").textContent=T("privacy")+" "+T("checks");
+$("t-secure").textContent=T("secure");
+$("b").textContent=T("scan");
+$("t-limits").innerHTML=T("limits");
+$("t-terms").innerHTML=T("terms");
+$("wa-msg").textContent=T("wa_msg");
+$("wa-link").textContent=T("wa_b");
+$("lang-btn").textContent=T("toggle");
+$("demo-b").textContent=T("demo");
+$("back-b").textContent=T("back");
+$("save-exit-b").textContent=T("save_exit");
+$("stop-b").textContent=T("stop");
+$("retry-b").textContent=T("retry");
+$("t-url-label").textContent=T("url_label");
+$("draft-msg").textContent=T("draft_found");
+$("draft-resume").textContent=T("resume");
+$("draft-clear").textContent=T("clear_draft");
+$("steps").setAttribute("aria-label",T("steps_label"));
+$("pbar").setAttribute("aria-label",T("progress_label"));
+T("steps").forEach((label,i)=>{$("step-"+(i+1)).textContent=label;});
+$("t-faq-t").textContent=T("faq_t");
+for(let i=1;i<=6;i++){$("t-fq"+i).textContent=T("fq"+i);$("t-fa"+i).textContent=T("fa"+i);}
 if(LASTN!==null)renderCount();}
-document.getElementById("lang-btn").addEventListener("click",()=>{
+$("lang-btn").addEventListener("click",()=>{
 LANG=LANG==="ar"?"en":"ar";localStorage.setItem("braimsec_trial_lang",LANG);applyLang();});
 applyLang();
-// Prefill from the marketing-site hero form (?repo=<url>): the visitor
-// still presses Scan themselves — nothing runs automatically.
-const PREFILL=QS.get("repo")||QS.get("repo_url")||"";
-if(/^https:\\/\\/(github|gitlab)\\.com\\//.test(PREFILL)){document.getElementById("u").value=PREFILL;}
-const f=document.getElementById("f"),b=document.getElementById("b"),
-s=document.getElementById("status"),o=document.getElementById("out");
-let PC=0;let LASTU="";
+const f=$("f"),b=$("b"),s=$("status"),o=$("out");
 const DEMO_URL="https://github.com/appsecco/dvna";
 fetch("/api/trial/public-stats").then(r=>r.json()).then(st=>{
 LASTN=st.trial_scans_done||0;renderCount();}).catch(()=>{});
-document.getElementById("demo-b").addEventListener("click",()=>{
-document.getElementById("u").value=DEMO_URL;f.requestSubmit();});
+/* Prefill: ?repo= wins, then saved draft. Nothing runs automatically. */
+const PREFILL=QS.get("repo")||QS.get("repo_url")||"";
+const draft=loadDraft();
+if(/^https:\\/\\/(github|gitlab)\\.com\\//.test(PREFILL)){$("u").value=PREFILL;saveDraft();}
+else if(draft&&(draft.repo||draft.scan_id)){
+$("u").value=draft.repo||"";
+$("draftbox").style.display="block";}
+$("draft-resume").addEventListener("click",()=>{
+$("draftbox").style.display="none";
+if(draft&&draft.scan_id){SCAN_ID=draft.scan_id;setStep(2);POLLING=true;
+$("stop-b").hidden=false;b.disabled=true;STARTED_AT=Date.now();poll(SCAN_ID);}
+else{$("u").focus();}});
+$("draft-clear").addEventListener("click",()=>{
+clearDraft();$("draftbox").style.display="none";$("u").value="";SCAN_ID="";setStep(1);});
+$("u").addEventListener("input",()=>saveDraft());
+$("demo-b").addEventListener("click",()=>{$("u").value=DEMO_URL;saveDraft();f.requestSubmit();});
+$("back-b").addEventListener("click",()=>{
+POLLING=false;$("stop-b").hidden=true;b.disabled=false;hideErr();
+setStep(1);$("u").focus();window.scrollTo(0,0);});
+$("save-exit-b").addEventListener("click",()=>{
+saveDraft();s.textContent=T("saved");});
+$("stop-b").addEventListener("click",()=>{
+POLLING=false;$("stop-b").hidden=true;b.disabled=false;
+track("trial_cancel");s.textContent=T("stopped");saveDraft();});
+$("wa-link").addEventListener("click",()=>{
+$("wa-loading").textContent=T("wa_loading");
+setTimeout(()=>{$("wa-loading").textContent="";},4000);});
 function esc(t){const d=document.createElement("div");d.textContent=t;return d.innerHTML}
-f.addEventListener("submit",async e=>{e.preventDefault();b.disabled=true;o.innerHTML="";PC=0;
-LASTU=document.getElementById("u").value;document.getElementById("pbar").style.display="none";document.getElementById("pfill").style.width="0";
-s.textContent=T("starting");
+async function fetchTimeout(url,opts,ms){
+const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),ms);
+try{return await fetch(url,Object.assign({},opts,{signal:ctl.signal}));}
+finally{clearTimeout(timer);}}
+f.addEventListener("submit",async e=>{e.preventDefault();hideErr();
+b.disabled=true;o.innerHTML="";PC=0;
+LASTU=$("u").value;SCAN_ID="";setStep(2);saveDraft();
+$("pbar").style.display="none";$("pfill").style.width="0";
+$("pbar").setAttribute("aria-valuenow","0");
+s.textContent=T("starting");track("trial_step_start");
 try{
-const r=await fetch("/api/trial/scans",{method:"POST",
-body:new URLSearchParams({repo_url:document.getElementById("u").value})});
+const r=await fetchTimeout("/api/trial/scans",{method:"POST",
+body:new URLSearchParams({repo_url:LASTU})},30000);
 const j=await r.json();
-if(!r.ok){s.textContent=T("err")+(j.detail||r.status);b.disabled=false;return}
-poll(j.scan_id);
-}catch(err){s.textContent=T("neterr")+err;b.disabled=false}});
+if(!r.ok){track("trial_step_fail");
+s.textContent=(j.detail||T("failed"));b.disabled=false;setStep(1);
+showErr(()=>f.requestSubmit());return}
+SCAN_ID=j.scan_id;saveDraft();POLLING=true;STARTED_AT=Date.now();
+$("stop-b").hidden=false;poll(SCAN_ID);
+}catch(err){track("trial_step_fail");b.disabled=false;setStep(1);
+showErr(()=>f.requestSubmit());}});
 async function poll(id){
+if(!POLLING)return;
 PC++;
-const pb=document.getElementById("pbar"),pf=document.getElementById("pfill");
-const r=await fetch("/api/trial/scans/"+id);const j=await r.json();
+const pb=$("pbar"),pf=$("pfill");
+let j;
+try{
+const r=await fetchTimeout("/api/trial/scans/"+id,{},15000);
+j=await r.json();
+if(!r.ok)throw new Error("http "+r.status);
+}catch(err){track("trial_step_fail");
+showErr(()=>{POLLING=true;poll(id);});return}
+hideErr();
 if(j.status==="done"){
-pb.style.display="none";
-s.innerHTML=T("complete")+" \u2014 <b>"+j.total_findings+"</b> "+T("findings")+" "+esc(j.target);
+POLLING=false;$("stop-b").hidden=true;pb.style.display="none";setStep(3);
+track("trial_step_complete");
+s.innerHTML=T("complete")+" — <b class='num'>"+j.total_findings+"</b> "+T("findings")+" <bdi dir='ltr'>"+esc(j.target)+"</bdi>";
 let h="";
 for(const [k,v] of Object.entries(j.severity_summary||{}))
-h+='<span class="chip">'+esc(k)+": "+v+"</span>";
+h+='<span class="chip" role="note" aria-label="'+esc(k)+": "+v+'">'+esc(k)+': <span class="num">'+v+"</span></span>";
 o.innerHTML=h+(j.top_findings||[]).map(x=>
 '<div class="finding"><b>'+esc(x.severity)+"</b> "+esc(x.rule_id)+
-"<br><code>"+esc(x.file)+":"+x.line+"</code><br>"+esc(x.message||"")+"</div>").join("")
+"<br><code dir='ltr'>"+esc(x.file)+":"+x.line+"</code><br>"+esc(x.message||"")+"</div>").join("")
 +"<p>"+esc(j.note||"")+"</p>"
 +'<div style="border:1px solid #4f6df5;border-radius:10px;padding:14px;margin-top:12px;background:#121a3a">'
 +"<b>"+T("cta_t")+"</b><br>"
 +'<span style="color:#9aa3c7;font-size:14px">'+T("cta_d")+"</span>"
 +'<form id="lead-f" style="display:flex;gap:8px;margin-top:10px">'
-+'<input id="lead-e" type="email" required placeholder="you@company.com" style="flex:1;padding:10px;border-radius:8px;border:1px solid #2a3358;background:#0b1020;color:#e6e9f5">'
++'<input id="lead-e" type="email" required dir="ltr" autocomplete="email" placeholder="you@company.com" style="flex:1;padding:10px;border-radius:8px;border:1px solid #2a3358;background:#0b1020;color:#e6e9f5">'
 +'<button type="submit">'+T("cta_b")+"</button></form>"
-+'<div id="lead-m" style="margin-top:8px;font-size:14px"></div></div>'
++'<div id="lead-m" role="status" aria-live="polite" style="margin-top:8px;font-size:14px"></div></div>'
 +'<div style="margin-top:10px"><button class="btn2" id="rs-b">'+T("rescan")+"</button>"
 +'<button class="btn2" id="sh-b">'+T("share")+"</button>"
 +'<span id="sh-m" style="margin-inline-start:8px;font-size:13px;color:#8fb0ff"></span></div>';
-document.getElementById("rs-b").addEventListener("click",()=>{
-document.getElementById("u").value=LASTU;f.requestSubmit();window.scrollTo(0,0);});
-document.getElementById("sh-b").addEventListener("click",async()=>{
+const leadDraft=(loadDraft()||{}).email||"";
+if(leadDraft)$("lead-e").value=leadDraft;
+$("lead-e").addEventListener("input",ev=>saveDraft({email:ev.target.value}));
+$("rs-b").addEventListener("click",()=>{
+$("u").value=LASTU;f.requestSubmit();window.scrollTo(0,0);});
+$("sh-b").addEventListener("click",async()=>{
 const url=location.origin+"/trial/r/"+id;
 try{await navigator.clipboard.writeText(url);
-document.getElementById("sh-m").textContent=T("copied");}
-catch(e){document.getElementById("sh-m").textContent=url;}});
-var lf=document.getElementById("lead-f");
+$("sh-m").textContent=T("copied");}
+catch(e){$("sh-m").textContent=url;}});
+var lf=$("lead-f");
 lf.addEventListener("submit",async ev=>{ev.preventDefault();
-var m=document.getElementById("lead-m");m.textContent=T("sending");
-try{var rr=await fetch("/api/trial/leads",{method:"POST",
-body:new URLSearchParams({email:document.getElementById("lead-e").value,scan_id:id,lang:LANG})});
-if(rr.ok){m.textContent=T("cta_ok");lf.style.display="none"}
-else{var jj=await rr.json();m.textContent=""+(jj.detail||rr.status)}}catch(e){m.textContent=T("neterr")+e}});
+var m=$("lead-m");m.textContent=T("sending");
+try{var rr=await fetchTimeout("/api/trial/leads",{method:"POST",
+body:new URLSearchParams({email:$("lead-e").value,scan_id:id,lang:LANG})},20000);
+if(rr.ok){m.textContent=T("cta_ok");lf.style.display="none";clearDraft();}
+else{var jj=await rr.json();m.textContent=""+(jj.detail||rr.status);
+showErr(()=>lf.requestSubmit());}}
+catch(e){showErr(()=>lf.requestSubmit());}});
 b.disabled=false;return}
-if(j.status==="failed"){pb.style.display="none";s.textContent=T("failed")+(j.error||"unknown error");b.disabled=false;return}
-pb.style.display="block";pf.style.width=Math.min(96,8+PC*11)+"%";
-s.textContent=T("scanning")+" "+id+" \u2014 "+j.status+" "+T("cantake");
+if(j.status==="failed"){POLLING=false;$("stop-b").hidden=true;
+pb.style.display="none";track("trial_step_fail");
+s.textContent=T("failed")+(j.error?" ("+j.error+")":"");
+b.disabled=false;setStep(1);showErr(()=>f.requestSubmit());return}
+pb.style.display="block";
+const pct=Math.min(96,8+PC*11);
+pf.style.width=pct+"%";pb.setAttribute("aria-valuenow",String(pct));
+const slow=Date.now()-STARTED_AT>120000;
+s.textContent=T("scanning")+" — "+j.status+" "+T("cantake")+(slow?" "+T("slow"):"");
 setTimeout(()=>poll(id),4000)}
 </script></main></body></html>"""
-
 
 @app.get("/api/plans")
 def api_plans():
@@ -6057,6 +6247,69 @@ def api_subscription(request: Request):
         },
         "features": plan["features"],
     }
+
+
+@app.post("/api/subscription/cancel")
+@limiter.limit("10/minute")
+async def api_cancel_subscription(request: Request):
+    """Instant self-service cancel (owner role, org scope).
+
+    No further charge is possible: card checkout is not live and the
+    trial never took a card. Access keeps working until the end of
+    the current period/trial, then the org falls back to free quotas;
+    data is kept. Deleting everything is DELETE /api/account.
+    """
+    require_org_scope(request)
+    require_role(request, "owner")
+    org_id = request.state.org_id
+    if org_id == OWNER_ORG_ID:
+        raise HTTPException(403, "The owner organization cannot cancel")
+    sub = get_subscription(org_id)
+    if sub["status"] == "canceled":
+        return {"ok": True, "status": "canceled",
+                "access_until": sub["current_period_end"],
+                "note": "Already canceled; nothing more to do."}
+    cancel_subscription(org_id)
+    _audit(request, "subscription.cancelled", "subscription", org_id, {})
+    sub = get_subscription(org_id)
+    return {"ok": True, "status": "canceled",
+            "access_until": sub["current_period_end"],
+            "note": "Canceled instantly. No card was charged. Access "
+                    "continues until access_until, then free quotas "
+                    "apply and your data is kept."}
+
+
+@app.delete("/api/account")
+@limiter.limit("5/minute")
+async def api_delete_account(request: Request):
+    """Permanently delete the caller's org and all its data.
+
+    Owner role + org scope + JSON body {"confirm": "DELETE"}.
+    Irreversible: users, sessions, keys, scans, findings, projects,
+    subscription and trial leads under the account email are removed
+    from the live database immediately. Encrypted backups rotate out
+    within their 7-copy retention. The owner org is refused.
+    """
+    require_org_scope(request)
+    require_role(request, "owner")
+    org_id = request.state.org_id
+    if org_id == OWNER_ORG_ID:
+        raise HTTPException(403, "The owner organization cannot be deleted")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if not isinstance(body, dict) or body.get("confirm") != "DELETE":
+        raise HTTPException(
+            400, 'Send {"confirm": "DELETE"} to permanently delete '
+                 'your account and all its data')
+    try:
+        counts = delete_org_data(org_id)
+    except KeyError:
+        raise HTTPException(404, "Organization not found")
+    return {"ok": True, "deleted": counts,
+            "note": "Account and data deleted from the live database. "
+                    "Encrypted backups age out within 7 daily copies."}
 
 
 @app.get("/api/usage")
