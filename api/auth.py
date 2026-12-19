@@ -246,13 +246,15 @@ def register_account(email, password):
 
     Returns (user_dict, raw_session_token). Raises ValueError / KeyError.
     """
-    from billing import create_org, ensure_subscription  # lazy: no cycles
+    from billing import create_org, start_trial  # lazy: no cycles
     from audit import log_event
     email_n = normalize_email(email)
     if find_user_by_email(email_n):
         raise KeyError("Email already registered")
     org_id = create_org(email_n)
-    ensure_subscription(org_id)
+    # Marketed offer, now real: every new account starts a 7-day
+    # full-feature (pro) trial; expiry falls back to free quotas.
+    start_trial(org_id, "pro", days=7)
     user = create_user(org_id, email_n, password, role="owner")
     token = create_session(user["id"], org_id)
     log_event(org_id, "user:" + email_n, "user.registered", "user",
