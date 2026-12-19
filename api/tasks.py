@@ -119,6 +119,12 @@ celery_app.conf.update(
         # temp dir and verify the DB snapshot restores cleanly (integrity
         # check + core tables queryable). Every run is recorded; the owner
         # is alerted on failure.
+        # Daily: warn owners whose 7-day trial ends within 2 days
+        # (lifecycle email; recorded as skipped until SMTP is configured).
+        "braimsec.trial-ending": {
+            "task": "braimsec.trial_ending",
+            "schedule": 24 * 3600.0,
+        },
         "braimsec.backup-restore-test": {
             "task": "braimsec.backup_restore_test",
             "schedule": 24 * 3600.0,
@@ -1107,3 +1113,13 @@ def vcs_ingest(self, repo_id: str, sha: str, pr_number: int | None = None,
     from vcs import _ingest_vcs_push  # noqa: E402
     return _ingest_vcs_push(repo_id, sha, pr_number=pr_number,
                             clone_url=clone_url, head_ref=head_ref)
+
+
+@celery_app.task(name="braimsec.trial_ending")
+def trial_ending():
+    """Daily trial-ending lifecycle email (beat). Never raises."""
+    try:
+        from lifecycle_emails import notify_trials_ending
+        return notify_trials_ending(within_days=2)
+    except Exception:  # noqa: BLE001
+        return {"candidates": 0, "sent": 0, "skipped": 0}
