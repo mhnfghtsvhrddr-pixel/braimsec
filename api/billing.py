@@ -545,8 +545,8 @@ def set_subscription_plan(org_id: str, plan_id: str, status: str = "active",
         db.close()
 
 
-def start_trial(org_id: str, plan_id: str = "pro", days: int = 14):
-    """14-day full-feature trial. Warn 3 days before end (email comes in Phase 3)."""
+def start_trial(org_id: str, plan_id: str = "pro", days: int = 7):
+    """7-day full-feature trial (the marketed duration)."""
     ensure_subscription(org_id)
     trial_end = (datetime.now(timezone.utc)
                  + __import__("datetime").timedelta(days=days)).isoformat()
@@ -573,6 +573,60 @@ def cancel_subscription(org_id: str):
             "UPDATE subscriptions SET status='canceled', canceled_at=? WHERE org_id=?",
             (_now(), org_id))
         db.commit()
+    finally:
+        db.close()
+
+
+def delete_org_data(org_id: str) -> dict:
+    """Permanently delete an org and all of its data (self-service).
+
+    Deletes every row keyed by org_id across all tables, plus findings
+    of the org's scans, its users/sessions/resets, and trial leads left
+    under the org's email name. The owner org can never be deleted this
+    way. Encrypted off-site backups age out on their own 7-copy
+    rotation; nothing here touches them. Returns per-table counts.
+    """
+    if org_id == OWNER_ORG_ID:
+        raise ValueError("The owner organization cannot be deleted")
+    db = get_db()
+    counts = {}
+    try:
+        org = db.execute("SELECT name FROM organizations WHERE id=?",
+                         (org_id,)).fetchone()
+        if not org:
+            raise KeyError(f"No organization: {org_id}")
+        # Findings first (keyed by scan, not org).
+        cur = db.execute(
+            "DELETE FROM findings WHERE scan_id IN"
+            " (SELECT id FROM scans WHERE org_id=?)", (org_id,))
+        counts["findings"] = cur.rowcount
+        tables = [r[0] for r in db.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+            " AND name NOT LIKE 'sqlite_%'").fetchall()]
+        for table in tables:
+            if table in ("organizations", "plans", "analytics_events",
+                         "analytics_auth", "analytics_setup_tokens",
+                         "analytics_sessions", "worker_heartbeat",
+                         "owner_alert_throttle", "backup_restore_tests",
+                         "findings"):
+                continue
+            cols = [r[1] for r in db.execute(
+                f"PRAGMA table_info({table})").fetchall()]
+            if "org_id" in cols:
+                cur = db.execute(
+                    f"DELETE FROM {table} WHERE org_id=?", (org_id,))
+                if cur.rowcount:
+                    counts[table] = cur.rowcount
+        # Trial leads captured under this account's email.
+        if "@" in (org["name"] or ""):
+            cur = db.execute("DELETE FROM trial_leads WHERE email=?",
+                             (org["name"],))
+            if cur.rowcount:
+                counts["trial_leads"] = cur.rowcount
+        cur = db.execute("DELETE FROM organizations WHERE id=?", (org_id,))
+        counts["organizations"] = cur.rowcount
+        db.commit()
+        return counts
     finally:
         db.close()
 
