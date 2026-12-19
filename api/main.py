@@ -116,6 +116,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
 from sarif import SarifError, build_sarif, validate_sarif  # noqa: E402
 from scan_badge import build_badge_svg  # noqa: E402
 import certificates as certmod  # noqa: E402
+import analytics as analyticsmod  # noqa: E402
 from builder import ReportError, build_report, compliance_map, lookup_compliance  # noqa: E402
 from pdf import render_pdf  # noqa: E402
 from executive import build_executive_report  # noqa: E402
@@ -250,9 +251,13 @@ async def api_key_gate(request: Request, call_next):
                 and not (request.method == "GET" and path in (
                     "/api/trial/leads", "/api/trial/leads.csv",
                     "/api/trial/stats", "/api/trial/email-preview")))
+    # First-party analytics beacon from braimsec.world (api/analytics.py):
+    # POST only, strict field allow-list, rate-limited, no input contents.
+    # The summary stays behind the master key.
+    is_track = (path == "/api/track" and request.method == "POST")
     if (path.startswith("/api/") and path not in public_paths
             and not is_badge and not is_status and not is_trial
-            and not is_cert_verify):
+            and not is_cert_verify and not is_track):
         presented = request.headers.get("x-api-key", "")
         org = None
         actor = ""
@@ -318,13 +323,15 @@ async def rate_limit_handler(request: Request, exc: RateLimitExceeded):
 
 
 app.add_middleware(SlowAPIMiddleware)
-# Public status page on braimsec.world reads /api/health from the browser.
-# GET-only, no credentials, our own origin only.
+# Public status page on braimsec.world reads /api/health from the browser,
+# and the first-party analytics beacon POSTs to /api/track from the same
+# origin. GET+POST, no credentials, our own origin only — every other
+# POST still needs an API key at the gate below.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["https://braimsec.world"],
-    allow_methods=["GET"],
-    allow_headers=[],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
     allow_credentials=False,
 )
 
@@ -4080,6 +4087,54 @@ def revoke_certificate_endpoint(request: Request, cert_number: str):
     revoked = certmod.revoke_certificate(cert_number)
     _audit(request, "certificate.revoked", "certificate", cert_number, {})
     return certmod.public_view(revoked)
+
+
+# ---------------------------------------------------------------------------
+# First-party website analytics (api/analytics.py)
+#
+# POST /api/track is the public beacon from braimsec.world (sendBeacon,
+# text/plain JSON so it stays a CORS-simple request). Strict allow-list
+# validation; no IP/user-agent/input contents are ever stored.
+# GET /api/analytics/summary is master-key only, and GET /analytics is
+# the Arabic owner dashboard shell (data loads only with the key).
+# ---------------------------------------------------------------------------
+
+@app.post("/api/track", status_code=204)
+@limiter.limit("60/minute")
+async def track_event(request: Request):
+    """Record one anonymous website event (public, rate-limited)."""
+    raw = await request.body()
+    if len(raw) > analyticsmod.MAX_BODY_BYTES:
+        raise HTTPException(413, "Tracking payload too large")
+    try:
+        body = json.loads(raw or b"{}")
+    except (ValueError, UnicodeDecodeError):
+        raise HTTPException(400, "Body must be JSON")
+    try:
+        row = analyticsmod.validate_event(body)
+    except analyticsmod.AnalyticsError as e:
+        raise HTTPException(400, str(e))
+    analyticsmod.record_event(row)
+    return Response(status_code=204)
+
+
+@app.get("/api/analytics/summary")
+@limiter.limit("30/minute")
+def analytics_summary(request: Request):
+    """Visitor dashboard numbers (platform master key only)."""
+    if getattr(request.state, "actor", "") != "owner":
+        raise HTTPException(
+            403, "Analytics summary requires the platform owner key")
+    return analyticsmod.summary()
+
+
+@app.get("/analytics", response_class=HTMLResponse)
+@limiter.limit("30/minute")
+def analytics_dashboard(request: Request):
+    """Arabic visitor dashboard (shell only; data needs the owner key)."""
+    return HTMLResponse(analyticsmod.dashboard_html(),
+                        headers={"Cache-Control": "no-store",
+                                 "X-Robots-Tag": "noindex, nofollow"})
 
 
 @app.get("/api/scans/{scan_id}/report.pdf")
