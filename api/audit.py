@@ -72,6 +72,8 @@ ACTIONS = frozenset({
     "teams_webhook.removed",
     "webhook_signing.rotated",
     "notification.resent",
+    "certificate.issued",
+    "certificate.revoked",
     "cert_domain.added",
     "cert_domain.updated",
     "cert_domain.removed",
