@@ -6131,6 +6131,11 @@ async def auth_register(request: Request):
         raise HTTPException(409, "Email already registered")
     except ValueError as e:
         raise HTTPException(400, str(e))
+    try:
+        from lifecycle_emails import send_lifecycle_email
+        send_lifecycle_email(user["org_id"], user["email"], "welcome")
+    except Exception:  # noqa: BLE001 - welcome mail never blocks signup
+        pass
     return {"user": user, "session_token": token,
             "token_note": "Save this session token now — it is shown only "
                           "once. Send it as the X-API-Key header."}
@@ -6277,6 +6282,20 @@ async def api_cancel_subscription(request: Request):
                 "note": "Already canceled; nothing more to do."}
     cancel_subscription(org_id)
     _audit(request, "subscription.cancelled", "subscription", org_id, {})
+    try:
+        from database import get_db as _gdb
+        from lifecycle_emails import send_lifecycle_email
+        _db = _gdb()
+        try:
+            _row = _db.execute(
+                "SELECT email FROM users WHERE org_id=? AND role='owner'"
+                " LIMIT 1", (org_id,)).fetchone()
+        finally:
+            _db.close()
+        if _row:
+            send_lifecycle_email(org_id, _row["email"], "cancelled")
+    except Exception:  # noqa: BLE001 - confirmation mail never blocks cancel
+        pass
     sub = get_subscription(org_id)
     return {"ok": True, "status": "canceled",
             "access_until": sub["current_period_end"],
