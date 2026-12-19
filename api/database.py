@@ -516,6 +516,32 @@ CREATE TABLE IF NOT EXISTS backup_restore_tests (
     status TEXT NOT NULL DEFAULT 'unknown',
     detail TEXT NOT NULL DEFAULT ''
 );
+-- Automatic security-scan certificates (api/certificates.py). Issued when
+-- a scan completes with no critical/high findings, or manually by an
+-- owner/admin attestation for website/API scopes. cert_number is the
+-- public verification key (BS-YYYY-MMDD-NNN); scan_id links the issuing
+-- scan when there is one (NULL for manual website/API certificates).
+-- status: valid | revoked (expiry is computed from expires_at).
+CREATE TABLE IF NOT EXISTS certificates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cert_number TEXT NOT NULL UNIQUE,
+    org_id TEXT,
+    org_name TEXT NOT NULL DEFAULT '',
+    owner_name TEXT NOT NULL DEFAULT '',
+    scope_type TEXT NOT NULL DEFAULT 'source_code',
+    scope_target TEXT NOT NULL DEFAULT '',
+    scan_id TEXT REFERENCES scans(id),
+    scan_date TEXT NOT NULL,
+    issued_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    engine_version TEXT NOT NULL DEFAULT '',
+    findings_json TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'valid',
+    revoked_at TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_certificates_org ON certificates(org_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_certificates_scan ON certificates(scan_id);
 """
 
 
