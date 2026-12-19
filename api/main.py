@@ -114,6 +114,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "reports"))
 from sarif import SarifError, build_sarif, validate_sarif  # noqa: E402
 from scan_badge import build_badge_svg  # noqa: E402
+import certificates as certmod  # noqa: E402
 from builder import ReportError, build_report, compliance_map, lookup_compliance  # noqa: E402
 from pdf import render_pdf  # noqa: E402
 from executive import build_executive_report  # noqa: E402
@@ -230,6 +231,13 @@ async def api_key_gate(request: Request, call_next):
     # The scan badge is public by design (README embedding): it exposes only
     # aggregate severity counts, never scan metadata (see scan_badge.py).
     is_badge = (path.startswith("/api/scans/") and path.endswith("/badge.svg"))
+    # Certificate verification is public by design (QR codes on issued
+    # certificates): exact cert number only, aggregate counts only —
+    # see certificates.public_view. Issuance/revocation stay authed.
+    is_cert_verify = (
+        (path.startswith("/api/verify/") or path.startswith("/verify/")
+         or path.startswith("/certificate/"))
+        and request.method == "GET")
     # Public status pages are public by design (shareable service status):
     # /api/status/<slug> and /status/<slug> expose only enabled pages and
     # their org's targets / public incidents — no auth material, no keys.
@@ -242,7 +250,8 @@ async def api_key_gate(request: Request, call_next):
                     "/api/trial/leads", "/api/trial/leads.csv",
                     "/api/trial/stats", "/api/trial/email-preview")))
     if (path.startswith("/api/") and path not in public_paths
-            and not is_badge and not is_status and not is_trial):
+            and not is_badge and not is_status and not is_trial
+            and not is_cert_verify):
         presented = request.headers.get("x-api-key", "")
         org = None
         actor = ""
@@ -3911,6 +3920,156 @@ def scan_badge(request: Request, scan_id: str):
         content=svg.encode("utf-8"), media_type="image/svg+xml",
         headers={"Cache-Control": "no-store",
                  "X-Content-Type-Options": "nosniff"})
+
+
+# ---------------------------------------------------------------------------
+# Security-scan certificates (api/certificates.py)
+#
+# Issued automatically when a scan completes with no critical/high
+# findings (hook in tasks._run_scan_impl), or manually by an admin for
+# website/API scopes. Verification + the certificate page are public
+# (QR code on every certificate); issuance/revocation are authed.
+# ---------------------------------------------------------------------------
+
+@app.get("/api/verify/{cert_number}")
+@limiter.limit("30/minute")
+def verify_certificate(request: Request, cert_number: str):
+    """Public certificate verification by exact number (no auth).
+
+    Exposes identity/scope/dates/engine/aggregate counts only. Unknown
+    or malformed numbers get the same 404 — no enumeration oracle.
+    """
+    cert = certmod.get_certificate(cert_number)
+    if cert is None:
+        raise HTTPException(404, "Certificate not found")
+    # Public data, fetched cross-origin by braimsec.world/verify.html.
+    return JSONResponse(certmod.public_view(cert),
+                        headers={"Access-Control-Allow-Origin": "*"})
+
+
+@app.get("/verify/{cert_number}", response_class=HTMLResponse)
+@limiter.limit("30/minute")
+def verify_certificate_page(request: Request, cert_number: str):
+    """Human-readable public verification page (QR landing)."""
+    cert = certmod.get_certificate(cert_number)
+    if cert is None:
+        raise HTTPException(404, "Certificate not found")
+    return HTMLResponse(certmod.render_certificate_html(cert))
+
+
+@app.get("/certificate/{cert_number}", response_class=HTMLResponse)
+@limiter.limit("30/minute")
+def certificate_page(request: Request, cert_number: str):
+    """The certificate document itself (public, shareable)."""
+    cert = certmod.get_certificate(cert_number)
+    if cert is None:
+        raise HTTPException(404, "Certificate not found")
+    return HTMLResponse(certmod.render_certificate_html(cert))
+
+
+@app.get("/api/certificates")
+@limiter.limit("60/minute")
+def list_certificates_endpoint(request: Request):
+    """Certificates issued to the caller's org (newest first)."""
+    return [certmod.public_view(c)
+            for c in certmod.list_certificates(request.state.org_id)]
+
+
+@app.post("/api/scans/{scan_id}/certificate")
+@limiter.limit("30/minute")
+def issue_scan_certificate(request: Request, scan_id: str):
+    """Issue (or fetch) the certificate for one of the org's scans.
+
+    The automatic path already does this on scan completion; this is
+    the explicit/backfill route. Refuses (422) when the scan is not
+    done or has critical/high findings — never a certificate for a
+    failed or dirty scan.
+    """
+    require_role(request, "member")
+    db = get_db()
+    pred, params = _scan_scope(request, "")
+    row = db.execute(f"SELECT id FROM scans WHERE id=? AND {pred}",
+                     (scan_id, *params)).fetchone()
+    db.close()
+    if not row:
+        raise HTTPException(404, "Scan not found")
+    try:
+        cert = certmod.issue_for_scan(scan_id)
+    except certmod.CertificateError as e:
+        raise HTTPException(422, str(e))
+    if cert is None:
+        raise HTTPException(
+            422, "Scan is not eligible for a certificate (not completed, "
+                 "or critical/high findings present)")
+    _audit(request, "certificate.issued", "certificate",
+           cert["cert_number"], {"scan_id": scan_id})
+    return certmod.public_view(cert)
+
+
+@app.post("/api/certificates")
+@limiter.limit("30/minute")
+async def issue_manual_certificate(request: Request):
+    """Manual certificate for a website/API scope (admin attestation).
+
+    Body: {org_name, scope_type: website|api|source_code, scope_target,
+    findings: {critical, high, medium, low}, owner_name?, validity_days?}
+    The same no-critical/high rule applies to the attested counts.
+    """
+    require_role(request, "admin")
+    require_org_scope(request)
+    body = await request.json()
+    scope_type = str(body.get("scope_type") or "")
+    scope_target = str(body.get("scope_target") or "").strip()
+    org_name = str(body.get("org_name") or "").strip()
+    if scope_type not in certmod.SCOPES:
+        raise HTTPException(400, f"scope_type: one of {certmod.SCOPES}")
+    if not scope_target or not org_name:
+        raise HTTPException(400, "org_name and scope_target are required")
+    findings = body.get("findings") or {}
+    if not isinstance(findings, dict):
+        raise HTTPException(400, "findings must be an object of counts")
+    try:
+        counts = {str(k): int(v) for k, v in findings.items()}
+    except (TypeError, ValueError):
+        raise HTTPException(400, "findings counts must be integers")
+    if any(v < 0 for v in counts.values()):
+        raise HTTPException(400, "findings counts must be >= 0")
+    validity = body.get("validity_days") or certmod.DEFAULT_VALIDITY_DAYS
+    try:
+        validity = int(validity)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "validity_days must be an integer")
+    if not 1 <= validity <= 365:
+        raise HTTPException(400, "validity_days must be between 1 and 365")
+    try:
+        cert = certmod.issue_manual(
+            org_id=request.state.org_id, org_name=org_name,
+            scope_type=scope_type, scope_target=scope_target,
+            counts=counts,
+            owner_name=str(body.get("owner_name") or "") or None,
+            validity_days=validity)
+    except certmod.CertificateError as e:
+        raise HTTPException(422, str(e))
+    _audit(request, "certificate.issued", "certificate",
+           cert["cert_number"],
+           {"scope_type": scope_type, "scope_target": scope_target,
+            "manual": True})
+    return certmod.public_view(cert)
+
+
+@app.post("/api/certificates/{cert_number}/revoke")
+@limiter.limit("30/minute")
+def revoke_certificate_endpoint(request: Request, cert_number: str):
+    """Revoke a certificate (admin of the owning org, or platform owner)."""
+    require_role(request, "admin")
+    require_org_scope(request)
+    cert = certmod.get_certificate(cert_number)
+    if cert is None or (cert["org_id"] != request.state.org_id
+                        and request.state.org_id != OWNER_ORG_ID):
+        raise HTTPException(404, "Certificate not found")
+    revoked = certmod.revoke_certificate(cert_number)
+    _audit(request, "certificate.revoked", "certificate", cert_number, {})
+    return certmod.public_view(revoked)
 
 
 @app.get("/api/scans/{scan_id}/report.pdf")
