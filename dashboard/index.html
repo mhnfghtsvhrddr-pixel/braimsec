@@ -523,6 +523,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ if(_resetToken) openAuthModa
   <button id="nav-billing" data-i18n="nav.billing" onclick="showView('billing')">💳 الاشتراك والاستخدام</button>
   <button id="nav-keys" data-i18n="nav.keys" onclick="showView('keys')">🔑 مفاتيح API</button>
   <button id="nav-leads" data-i18n="nav.leads" onclick="showView('leads')">🎯 الليدز</button>
+  <button id="nav-seccerts" data-i18n="nav.seccerts" onclick="showView('seccerts')">🏅 الشهادات</button>
 </nav>
 
 <main>
@@ -839,6 +840,14 @@ document.addEventListener('DOMContentLoaded', ()=>{ if(_resetToken) openAuthModa
     <p style="color:var(--muted);font-size:0.9rem;margin:0 0 1rem" data-i18n="leads.desc">إيميلات الزوار الذين أكملوا فحصاً تجريبياً وطلبوا التقرير الكامل — للمتابعة البيعية.</p>
     <div id="leads-stats" class="stat-cards" style="margin-bottom:1rem"></div>
     <div id="leads-wrap"></div>
+  </section>
+  <section id="view-seccerts" hidden>
+    <div class="toolbar">
+      <h2 data-i18n="seccerts.title">🏅 شهادات الأمان</h2>
+      <button class="btn-ghost" data-i18n="cmn.refresh" onclick="loadSecCerts()">↻ تحديث</button>
+    </div>
+    <p style="color:var(--muted);font-size:0.9rem;margin:0 0 1rem" data-i18n="seccerts.desc">شهادات الفحص النظيف الصادرة لمنظمتك — شارك رابط التحقق أو انسخ كود الشارة لموقعك.</p>
+    <div id="seccerts-wrap"></div>
   </section>
 </main>
 
@@ -1197,6 +1206,19 @@ const I18N = {
   "nav.billing": "💳 الاشتراك والاستخدام",
   "nav.keys": "🔑 مفاتيح API",
   "nav.leads": "🎯 الليدز",
+  "nav.seccerts": "🏅 الشهادات",
+  "seccerts.title": "🏅 شهادات الأمان",
+  "seccerts.desc": "شهادات الفحص النظيف الصادرة لمنظمتك — شارك رابط التحقق أو انسخ كود الشارة لموقعك.",
+  "seccerts.empty": "لا شهادات بعد — أكمل فحصاً نظيفاً بلا نتائج حرجة أو عالية لتحصل على شهادتك تلقائياً.",
+  "seccerts.valid": "✅ صالحة",
+  "seccerts.expired": "⌛ منتهية",
+  "seccerts.revoked": "❌ ملغاة",
+  "seccerts.issued": "الإصدار",
+  "seccerts.expires": "الانتهاء",
+  "seccerts.verify": "🔎 رابط التحقق",
+  "seccerts.page": "🏅 صفحة الشهادة",
+  "seccerts.copy_badge": "📋 نسخ كود الشارة",
+  "seccerts.copied": "✅ اننسخ",
   "leads.title": "🎯 ليدز التجربة",
   "leads.desc": "إيميلات الزوار الذين أكملوا فحصاً تجريبياً وطلبوا التقرير الكامل — للمتابعة البيعية.",
   "leads.email": "الإيميل",
@@ -1850,6 +1872,19 @@ const I18N = {
   "nav.billing": "💳 Billing & Usage",
   "nav.keys": "🔑 API Keys",
   "nav.leads": "🎯 Leads",
+  "nav.seccerts": "🏅 Certificates",
+  "seccerts.title": "🏅 Security certificates",
+  "seccerts.desc": "Clean-scan certificates issued to your organization — share the verification link or copy the badge code for your site.",
+  "seccerts.empty": "No certificates yet — complete a clean scan with no critical or high findings to earn one automatically.",
+  "seccerts.valid": "✅ Valid",
+  "seccerts.expired": "⌛ Expired",
+  "seccerts.revoked": "❌ Revoked",
+  "seccerts.issued": "Issued",
+  "seccerts.expires": "Expires",
+  "seccerts.verify": "🔎 Verification link",
+  "seccerts.page": "🏅 Certificate page",
+  "seccerts.copy_badge": "📋 Copy badge code",
+  "seccerts.copied": "✅ Copied",
   "leads.title": "🎯 Trial leads",
   "leads.desc": "Emails of visitors who completed a trial scan and requested the full report — for sales follow-up.",
   "leads.email": "Email",
@@ -2524,7 +2559,7 @@ document.addEventListener("DOMContentLoaded", applyI18n);
 let curView = "scans";
 function showView(name) {
   curView = name;
-  ["scans", "trends", "sched", "reports", "vcs", "billing", "keys", "leads"].forEach(v => {
+  ["scans", "trends", "sched", "reports", "vcs", "billing", "keys", "leads", "seccerts"].forEach(v => {
     document.getElementById("nav-" + v).classList.toggle("active", v === name);
   });
   document.getElementById("view-scans").hidden = name !== "scans";
@@ -2536,6 +2571,7 @@ function showView(name) {
   document.getElementById("view-billing").hidden = name !== "billing";
   document.getElementById("view-keys").hidden = name !== "keys";
   document.getElementById("view-leads").hidden = name !== "leads";
+  document.getElementById("view-seccerts").hidden = name !== "seccerts";
   clearInterval(pollTimer);
   if (name === "scans") loadScans();
   if (name === "trends") loadTrends();
@@ -2545,6 +2581,46 @@ function showView(name) {
   if (name === "billing") loadBilling();
   if (name === "keys") loadKeys();
   if (name === "leads") loadLeads();
+  if (name === "seccerts") loadSecCerts();
+}
+
+
+/* ---------- شهادات الأمان ---------- */
+async function loadSecCerts() {
+  const wrap = document.getElementById("seccerts-wrap");
+  let certs;
+  try { certs = await api("/certificates"); }
+  catch (e) { showErr("seccerts-wrap", e); return; }
+  if (!certs.length) {
+    wrap.innerHTML = `<div class="empty"><div class="big">🏅</div><p>${t("seccerts.empty")}</p></div>`;
+    return;
+  }
+  const badgeCls = { valid: "b-done", expired: "b-queued", revoked: "b-failed" };
+  wrap.innerHTML = certs.map(c => `
+    <div class="scan-card" style="cursor:default">
+      <div>
+        <div class="name" dir="ltr">🏅 ${esc(c.cert_number)}</div>
+        <div class="meta">${esc(c.scope_target || "")} — ${t("seccerts.issued")}: ${fmtD(c.issued_at)} · ${t("seccerts.expires")}: ${fmtD(c.expires_at)}</div>
+        <div class="meta" style="margin-top:0.4rem">
+          <a href="${esc(c.verify_url)}" target="_blank" rel="noopener">${t("seccerts.verify")}</a>
+          · <a href="${esc(c.certificate_url)}" target="_blank" rel="noopener">${t("seccerts.page")}</a>
+          · <button class="btn-ghost" style="padding:0.2rem 0.6rem;font-size:0.8rem" onclick="copyBadgeEmbed('${esc(c.cert_number)}', this)">${t("seccerts.copy_badge")}</button>
+        </div>
+      </div>
+      <div class="left"><span class="badge ${badgeCls[c.status] || ""}">${t("seccerts." + c.status) || esc(c.status)}</span></div>
+    </div>`).join("");
+}
+async function copyBadgeEmbed(certNumber, btn) {
+  const code = `<a href="https://api.braimsec.world/verify/${certNumber}">\n  <img src="https://braimsec.world/assets/badge.svg" alt="BraimSec Verified — clean security scan">\n</a>`;
+  try { await navigator.clipboard.writeText(code); }
+  catch (e) {
+    const ta = document.createElement("textarea");
+    ta.value = code; document.body.appendChild(ta); ta.select();
+    document.execCommand("copy"); ta.remove();
+  }
+  const old = btn.textContent;
+  btn.textContent = t("seccerts.copied");
+  setTimeout(() => { btn.textContent = old; }, 2000);
 }
 
 /* ---------- الفحوصات ---------- */
