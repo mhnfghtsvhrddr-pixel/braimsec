@@ -808,12 +808,13 @@ _doc("POST", "/api/track",
 
 _doc("GET", "/api/analytics/summary",
      tag="Analytics",
-     summary="Visitor dashboard numbers (owner key only)",
+     summary="Visitor dashboard numbers (owner key or dashboard session)",
      description=("Unique visitors and pageviews for today (Asia/Beirut), "
                   "the last 7 days, and the last 30 days, plus top pages, "
                   "event breakdown, top referrer domains, device split, "
                   "and the 50 most recent events. Platform master key "
-                  "only — customer keys get 403."),
+                  "or a dashboard-password session "
+                  "(X-Analytics-Session) — customer keys get 403."),
      auth="key", min_role="owner", org_scope=True, rate_limit="30/minute",
      params=[],
      request_body=None,
@@ -838,8 +839,8 @@ _doc("GET", "/analytics",
      summary="Visitor dashboard page (HTML, Arabic)",
      description=("Owner dashboard shell in Arabic. The page itself "
                   "holds no data: numbers load from "
-                  "/api/analytics/summary only after the master key is "
-                  "entered (kept in sessionStorage for the tab)."),
+                  "/api/analytics/summary only after the dashboard "
+                  "password login (session kept in sessionStorage)."),
      auth="public", min_role=None, org_scope=False, rate_limit="30/minute",
      params=[],
      request_body=None,
@@ -847,6 +848,61 @@ _doc("GET", "/analytics",
          "200": _resp("HTML dashboard page.",
                       {"note": "text/html Arabic dashboard"},
                       content_type="text/html"),
+         "429": _err429(),
+     })
+
+_doc("GET", "/analytics/setup",
+     tag="Analytics",
+     summary="Dashboard password setup page (HTML, Arabic)",
+     description=("One-time setup page: the owner chooses a "
+                  "dashboard-only password. The setup token arrives "
+                  "in the query string, is valid 30 minutes, and is "
+                  "consumed on success."),
+     auth="public", min_role=None, org_scope=False, rate_limit="30/minute",
+     params=[],
+     request_body=None,
+     responses={
+         "200": _resp("HTML setup page.",
+                      {"note": "text/html Arabic setup page"},
+                      content_type="text/html"),
+         "429": _err429(),
+     })
+
+_doc("POST", "/api/analytics/setup",
+     tag="Analytics",
+     summary="Set dashboard password (one-time token)",
+     description=("Sets the dashboard-only password (8+ chars, stored "
+                  "as a salted scrypt hash) using a one-time setup "
+                  "token. Resetting an existing password additionally "
+                  "requires the platform master key."),
+     auth="public", min_role=None, org_scope=False, rate_limit="5/minute",
+     params=[],
+     request_body=_body(
+         "Setup token and chosen password.",
+         {"token": "<one-time-token>", "password": "<chosen-password>"}),
+     responses={
+         "200": _resp("Password set.", {"ok": True}),
+         "400": _err400("password too short"),
+         "401": _err401(),
+         "409": _resp("Password already set; master key required.",
+                      {"detail": "already set"}),
+         "429": _err429(),
+     })
+
+_doc("POST", "/api/analytics/login",
+     tag="Analytics",
+     summary="Dashboard password login",
+     description=("Verifies the dashboard-only password and returns a "
+                  "short-lived (8 h) session token for "
+                  "X-Analytics-Session on the summary endpoint."),
+     auth="public", min_role=None, org_scope=False, rate_limit="5/minute",
+     params=[],
+     request_body=_body(
+         "Dashboard password.",
+         {"password": "<dashboard-password>"}),
+     responses={
+         "200": _resp("Session issued.", {"session": "<token>"}),
+         "401": _err401(),
          "429": _err429(),
      })
 
