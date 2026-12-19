@@ -73,6 +73,8 @@ ACTIONS = frozenset({
     "webhook_signing.rotated",
     "notification.resent",
     "certificate.issued",
+    "subscription.cancelled",
+    "account.deleted",
     "certificate.revoked",
     "cert_domain.added",
     "cert_domain.updated",
