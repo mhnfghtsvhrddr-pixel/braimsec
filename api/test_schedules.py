@@ -376,7 +376,8 @@ def test_alert_on_new_findings(ctx, monkeypatch):
 
     db = get_db()
     n = db.execute("SELECT status, attempts, new_count, severity"
-                   " FROM notifications").fetchone()
+                   " FROM notifications WHERE event='schedule.alert'"
+                   " ORDER BY id DESC").fetchone()
     db.close()
     assert (n["status"], n["attempts"], n["new_count"],
             n["severity"]) == ("sent", 1, 1, "error")
@@ -531,6 +532,7 @@ def test_inline_end_to_end_alert(ctx, target, monkeypatch):
 
     db = get_db()
     n = db.execute("SELECT status, event, new_count FROM notifications"
+                   " WHERE event='schedule.alert' ORDER BY id DESC"
                    ).fetchone()
     db.close()
     assert (n["status"], n["event"], n["new_count"]) == ("sent", "schedule.alert", 1)
