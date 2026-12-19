@@ -3090,6 +3090,37 @@ _doc("GET", "/api/subscription",
          "429": _err429(),
      })
 
+_doc("POST", "/api/subscription/cancel",
+     tag="Billing",
+     summary="Cancel subscription instantly",
+     description=("Instant self-service cancel (owner role, org scope). "
+                  "No card was taken for the trial. Access continues "
+                  "until the current period/trial end, then free "
+                  "quotas apply and data is kept."),
+     auth="key", min_role="owner", org_scope=True, rate_limit="10/minute",
+     params=[], request_body=None,
+     responses={
+         "200": _resp("Canceled.", {"ok": True, "status": "canceled",
+                      "access_until": "2026-12-26T00:00:00+00:00"}),
+         "401": _err401(), "403": _err403(), "429": _err429(),
+     })
+
+_doc("DELETE", "/api/account",
+     tag="Billing",
+     summary="Delete account and all data",
+     description=("Permanently delete the caller's org and all its "
+                  "data (owner role, org scope). Body must be "
+                  "{\"confirm\": \"DELETE\"}. Irreversible; encrypted "
+                  "backups rotate out within 7 daily copies."),
+     auth="key", min_role="owner", org_scope=True, rate_limit="5/minute",
+     params=[],
+     request_body=_body("Confirmation.", {"confirm": "DELETE"}),
+     responses={
+         "200": _resp("Deleted.", {"ok": True, "deleted": {"organizations": 1}}),
+         "400": _err400('Send {"confirm": "DELETE"}'),
+         "401": _err401(), "403": _err403(), "429": _err429(),
+     })
+
 _doc("GET", "/api/usage",
      tag="Billing",
      summary="Usage vs quota",
