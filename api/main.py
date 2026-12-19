@@ -27,6 +27,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
@@ -317,6 +318,15 @@ async def rate_limit_handler(request: Request, exc: RateLimitExceeded):
 
 
 app.add_middleware(SlowAPIMiddleware)
+# Public status page on braimsec.world reads /api/health from the browser.
+# GET-only, no credentials, our own origin only.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["https://braimsec.world"],
+    allow_methods=["GET"],
+    allow_headers=[],
+    allow_credentials=False,
+)
 
 
 def _safe_extract(z: zipfile.ZipFile, dest: str):
