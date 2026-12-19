@@ -623,6 +623,164 @@ _doc("GET", "/api/scans/{scan_id}/badge.svg",
          "429": _err429(),
      })
 
+_CERT_EXAMPLE = {
+    "cert_number": "BS-2026-1219-001", "valid": True, "status": "valid",
+    "organization": "Acme", "owner": "Mahmoud Al-Khalaf",
+    "scope_type": "source_code", "scope_target": "acme-app",
+    "scan_date": "2026-12-19T00:00:00+00:00",
+    "issued_at": "2026-12-19T00:00:00+00:00",
+    "expires_at": "2027-03-19T00:00:00+00:00",
+    "engine_version": "BraimSec AI Engine v1.0",
+    "findings": {"critical": 0, "high": 0, "medium": 0, "low": 2},
+    "verify_url": "https://api.braimsec.world/verify/BS-2026-1219-001",
+    "certificate_url":
+        "https://api.braimsec.world/certificate/BS-2026-1219-001",
+}
+
+_doc("GET", "/api/verify/{cert_number}",
+     tag="Certificates",
+     summary="Verify a security certificate (public)",
+     description=("Public, unauthenticated verification by exact "
+                  "certificate number (the QR-code target). Exposes "
+                  "identity, scope, dates, engine version and aggregate "
+                  "finding counts only — never org/scan ids or finding "
+                  "details. Unknown or malformed numbers get the same "
+                  "404. Status is valid, expired or revoked."),
+     auth="public", min_role=None, org_scope=False, rate_limit="30/minute",
+     params=[_param("cert_number", "path", "string",
+                    "Certificate number.", True,
+                    example="BS-2026-1219-001")],
+     request_body=None,
+     responses={
+         "200": _resp("Certificate verification result.", _CERT_EXAMPLE),
+         "404": _err404("Certificate not found"),
+         "429": _err429(),
+     })
+
+_doc("GET", "/verify/{cert_number}",
+     tag="Certificates",
+     summary="Certificate verification page (HTML, public)",
+     description=("Human-readable verification page rendered from the "
+                  "same public data as /api/verify/{cert_number}. "
+                  "No authentication. 404 for unknown numbers."),
+     auth="public", min_role=None, org_scope=False, rate_limit="30/minute",
+     params=[_param("cert_number", "path", "string",
+                    "Certificate number.", True,
+                    example="BS-2026-1219-001")],
+     request_body=None,
+     responses={
+         "200": _resp("HTML certificate page.",
+                      {"note": "text/html certificate document"},
+                      content_type="text/html"),
+         "404": _err404("Certificate not found"),
+         "429": _err429(),
+     })
+
+_doc("GET", "/certificate/{cert_number}",
+     tag="Certificates",
+     summary="Certificate document (HTML, public)",
+     description=("The shareable certificate document: visual identity, "
+                  "info rows, QR code to the verification URL and the "
+                  "Founder & Owner signature line. No authentication."),
+     auth="public", min_role=None, org_scope=False, rate_limit="30/minute",
+     params=[_param("cert_number", "path", "string",
+                    "Certificate number.", True,
+                    example="BS-2026-1219-001")],
+     request_body=None,
+     responses={
+         "200": _resp("HTML certificate page.",
+                      {"note": "text/html certificate document"},
+                      content_type="text/html"),
+         "404": _err404("Certificate not found"),
+         "429": _err429(),
+     })
+
+_doc("GET", "/api/certificates",
+     tag="Certificates",
+     summary="List my certificates",
+     description=("Certificates issued to the caller's org, newest first "
+                  "(public-view fields, including verify/certificate "
+                  "URLs)."),
+     auth="key", min_role="viewer", org_scope=False, rate_limit="60/minute",
+     params=[],
+     request_body=None,
+     responses={
+         "200": _resp("Certificate list.", [_CERT_EXAMPLE]),
+         "401": _err401(),
+         "429": _err429(),
+     })
+
+_doc("POST", "/api/scans/{scan_id}/certificate",
+     tag="Certificates",
+     summary="Issue certificate for a scan",
+     description=("Issue (or fetch the already-issued) certificate for "
+                  "one of the org's scans. Certificates are also issued "
+                  "automatically on scan completion; this is the "
+                  "explicit/backfill route. 422 when the scan is not "
+                  "completed or has critical/high findings — never a "
+                  "certificate for a failed or dirty scan."),
+     auth="key", min_role="member", org_scope=False, rate_limit="30/minute",
+     params=[_param("scan_id", "path", "string", "Scan id.", True,
+                    example="a1b2c3d4e5f6")],
+     request_body=None,
+     responses={
+         "200": _resp("Issued certificate.", _CERT_EXAMPLE),
+         "401": _err401(),
+         "403": _err403(),
+         "404": _err404(),
+         "422": _resp("Scan not eligible for a certificate.",
+                      {"detail": "Scan is not eligible for a certificate"}),
+         "429": _err429(),
+     })
+
+_doc("POST", "/api/certificates",
+     tag="Certificates",
+     summary="Issue a manual certificate (website/API)",
+     description=("Admin attestation for scopes the code scanner does "
+                  "not cover. The attested findings counts must show "
+                  "zero critical and zero high, exactly like automatic "
+                  "issuance. validity_days defaults to 90 (1-365)."),
+     auth="key", min_role="admin", org_scope=True, rate_limit="30/minute",
+     params=[],
+     request_body=_body(
+         "Certificate attestation.",
+         {"org_name": "Acme", "scope_type": "website",
+          "scope_target": "acme.example",
+          "findings": {"critical": 0, "high": 0, "medium": 0, "low": 2},
+          "validity_days": 90}),
+     responses={
+         "200": _resp("Issued certificate.", _CERT_EXAMPLE),
+         "400": _err400("scope_type: one of ('website', 'api', "
+                        "'source_code')"),
+         "401": _err401(),
+         "403": _err403(),
+         "422": _resp("Attested counts include critical/high findings.",
+                      {"detail": "certificate refused: critical/high "
+                                 "findings present"}),
+         "429": _err429(),
+     })
+
+_doc("POST", "/api/certificates/{cert_number}/revoke",
+     tag="Certificates",
+     summary="Revoke a certificate",
+     description=("Revoke one of the org's certificates (platform owner "
+                  "may revoke any). Verification then reports "
+                  "status=revoked, valid=false."),
+     auth="key", min_role="admin", org_scope=True, rate_limit="30/minute",
+     params=[_param("cert_number", "path", "string",
+                    "Certificate number.", True,
+                    example="BS-2026-1219-001")],
+     request_body=None,
+     responses={
+         "200": _resp("Revoked certificate.",
+                      {**_CERT_EXAMPLE, "valid": False,
+                       "status": "revoked"}),
+         "401": _err401(),
+         "403": _err403(),
+         "404": _err404("Certificate not found"),
+         "429": _err429(),
+     })
+
 _doc("GET", "/api/scans/{scan_id}/report.pdf",
      tag="Reports",
      summary="Scan PDF report",
