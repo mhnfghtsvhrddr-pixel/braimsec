@@ -255,9 +255,27 @@ async def api_key_gate(request: Request, call_next):
     # POST only, strict field allow-list, rate-limited, no input contents.
     # The summary stays behind the master key.
     is_track = (path == "/api/track" and request.method == "POST")
+    # Dashboard password login/setup are public at the gate; the
+    # handlers enforce the one-time token / password + rate limits.
+    is_analytics_auth = (request.method == "POST" and path in
+                         ("/api/analytics/login", "/api/analytics/setup"))
+    # A valid dashboard session may read the summary without any API key.
+    if (path == "/api/analytics/summary" and request.method == "GET"
+            and analyticsmod.verify_session(
+                request.headers.get("x-analytics-session", ""))):
+        request.state.org_id = OWNER_ORG_ID
+        request.state.plan = "team"
+        request.state.actor = "owner"
+        request.state.role = "owner"
+        request.state.key_id = None
+        request.state.user_id = None
+        request.state.user_email = None
+        request.state.project_id = None
+        return await call_next(request)
     if (path.startswith("/api/") and path not in public_paths
             and not is_badge and not is_status and not is_trial
-            and not is_cert_verify and not is_track):
+            and not is_cert_verify and not is_track
+            and not is_analytics_auth):
         presented = request.headers.get("x-api-key", "")
         org = None
         actor = ""
@@ -4095,8 +4113,9 @@ def revoke_certificate_endpoint(request: Request, cert_number: str):
 # POST /api/track is the public beacon from braimsec.world (sendBeacon,
 # text/plain JSON so it stays a CORS-simple request). Strict allow-list
 # validation; no IP/user-agent/input contents are ever stored.
-# GET /api/analytics/summary is master-key only, and GET /analytics is
-# the Arabic owner dashboard shell (data loads only with the key).
+# GET /api/analytics/summary accepts the master key or a dashboard
+# password session; GET /analytics is the Arabic dashboard shell and
+# GET /analytics/setup the one-time password setup page.
 # ---------------------------------------------------------------------------
 
 @app.post("/api/track", status_code=204)
@@ -4121,7 +4140,7 @@ async def track_event(request: Request):
 @app.get("/api/analytics/summary")
 @limiter.limit("30/minute")
 def analytics_summary(request: Request):
-    """Visitor dashboard numbers (platform master key only)."""
+    """Visitor dashboard numbers (master key or dashboard session)."""
     if getattr(request.state, "actor", "") != "owner":
         raise HTTPException(
             403, "Analytics summary requires the platform owner key")
@@ -4131,10 +4150,62 @@ def analytics_summary(request: Request):
 @app.get("/analytics", response_class=HTMLResponse)
 @limiter.limit("30/minute")
 def analytics_dashboard(request: Request):
-    """Arabic visitor dashboard (shell only; data needs the owner key)."""
+    """Arabic visitor dashboard (shell only; data needs login)."""
     return HTMLResponse(analyticsmod.dashboard_html(),
                         headers={"Cache-Control": "no-store",
                                  "X-Robots-Tag": "noindex, nofollow"})
+
+
+@app.get("/analytics/setup", response_class=HTMLResponse)
+@limiter.limit("30/minute")
+def analytics_setup_page(request: Request):
+    """One-time dashboard password setup page (token in query string)."""
+    return HTMLResponse(analyticsmod.setup_html(),
+                        headers={"Cache-Control": "no-store",
+                                 "X-Robots-Tag": "noindex, nofollow",
+                                 "Referrer-Policy": "no-referrer"})
+
+
+@app.post("/api/analytics/setup")
+@limiter.limit("5/minute")
+async def analytics_setup(request: Request):
+    """Set the dashboard password with a one-time setup token.
+
+    Resetting an existing password additionally requires the master key.
+    """
+    raw = await request.body()
+    if len(raw) > 2048:
+        raise HTTPException(413, "Payload too large")
+    try:
+        body = json.loads(raw or b"{}")
+    except (ValueError, UnicodeDecodeError):
+        raise HTTPException(400, "Body must be JSON")
+    master_ok = secrets.compare_digest(
+        request.headers.get("x-api-key", ""), API_KEY)
+    try:
+        analyticsmod.setup_password(body.get("token", ""),
+                                    body.get("password", ""),
+                                    master_ok=master_ok)
+    except analyticsmod.AuthError as e:
+        raise HTTPException(e.status, str(e))
+    return {"ok": True}
+
+
+@app.post("/api/analytics/login")
+@limiter.limit("5/minute")
+async def analytics_login(request: Request):
+    """Dashboard password login; returns a short-lived session token."""
+    raw = await request.body()
+    if len(raw) > 2048:
+        raise HTTPException(413, "Payload too large")
+    try:
+        body = json.loads(raw or b"{}")
+    except (ValueError, UnicodeDecodeError):
+        raise HTTPException(400, "Body must be JSON")
+    session = analyticsmod.login(body.get("password", ""))
+    if session is None:
+        raise HTTPException(401, "كلمة السر غلط")
+    return {"session": session}
 
 
 @app.get("/api/scans/{scan_id}/report.pdf")
