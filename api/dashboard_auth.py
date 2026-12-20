@@ -69,6 +69,7 @@ READ_EXACT = frozenset({
     "/api/trial/email-preview",
     "/api/me",
     "/api/subscription",
+    "/api/invoices",
     "/api/usage",
 })
 READ_PREFIXES = (
@@ -77,6 +78,7 @@ READ_PREFIXES = (
     "/api/vcs/repos/",
     "/api/incidents/",
     "/api/maintenance/",
+    "/api/invoices/",
     "/api/findings/",       # taint-flow / triage reads (GET only at gate)
     "/api/audit-log/archives/",
     "/api/report-schedules/",
