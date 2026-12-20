@@ -354,6 +354,14 @@ def fulfill_event(event):
                              "received", None)
     if not inserted:
         return ("duplicate", event_id)
+    # A completed transaction is a confirmed card payment: issue its
+    # receipt (idempotent on event_id). Entitlements stay driven by
+    # subscription events; this only records the money that moved.
+    if event_type == "transaction.completed":
+        note = _invoice_for_transaction(event)
+        _update_event(event_id, "fulfilled" if note else "ignore",
+                      note or "transaction without attributable invoice")
+        return ("fulfilled" if note else "ignore", note or event_type)
     verdict, info = evaluate_event(event)
     if verdict != "fulfill":
         _update_event(event_id, verdict,
@@ -393,6 +401,47 @@ def fulfill_event(event):
     return ("fulfilled", {"org_id": org_id, "plan": info["plan_id"],
                           "status": info["status"],
                           "subscription_id": sub_id})
+
+
+def _invoice_for_transaction(event):
+    """Issue an invoice for transaction.completed; None if unattributable.
+
+    Org attribution and tier/cycle follow the same rules as
+    subscription events: org from custom_data (must exist), tier from
+    the paid price_id. Amount is Paddle's reported grand total when
+    present (may include tax), else the catalog price.
+    """
+    data = event.get("data") or {}
+    if not isinstance(data, dict):
+        return None
+    custom = data.get("custom_data") or {}
+    org_id = custom.get("org_id") if isinstance(custom, dict) else None
+    if not _org_exists(org_id):
+        return None
+    try:
+        price_id = (data.get("items") or [])[0]["price"]["id"]
+    except (IndexError, KeyError, TypeError):
+        return None
+    paid_tc = price_map().get(str(price_id))
+    if not paid_tc:
+        return None
+    tier, cycle = paid_tc
+    amount = None
+    try:
+        amount = int(data["details"]["totals"]["grand_total"])
+    except (KeyError, TypeError, ValueError):
+        amount = None
+    period = data.get("billing_period") or {}
+    try:
+        from invoices import issue_invoice
+        inv = issue_invoice(
+            org_id, tier, cycle, "paddle", amount_cents=amount,
+            external_ref="paddle:" + str(event.get("event_id")),
+            period_start=period.get("starts_at"),
+            period_end=period.get("ends_at"))
+    except Exception:  # noqa: BLE001 - receipt failure must not 500 webhook
+        return None
+    return inv["number"]
 
 
 def _update_event(event_id, verdict, note):
