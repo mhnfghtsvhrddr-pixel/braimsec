@@ -1,0 +1,265 @@
+{
+  "date": "2026-12-20",
+  "corpus": {
+    "samples": 48,
+    "vulnerable": 24,
+    "safe": 24,
+    "by_language": {
+      "python": 24,
+      "javascript": 18,
+      "typescript": 6
+    }
+  },
+  "versions": {
+    "semgrep": "1.178.0",
+    "gitleaks": "8.28.0",
+    "python": "3.12.3",
+    "braimsec_engine": "0.1.0"
+  },
+  "ai_triage": {
+    "configured": false,
+    "note": "AI triage layer not configured in this run (no AI_API_URL/AI_API_KEY); no before/after AI numbers are claimed."
+  },
+  "sca": "not exercised: corpus contains no dependency manifests",
+  "braimsec": {
+    "findings_total": 68,
+    "findings_by_file": {
+      "safe_eval_startup.py": 1,
+      "safe_js_cmd.js": 1,
+      "safe_js_eval.js": 2,
+      "safe_js_path.js": 4,
+      "safe_js_sqli.js": 1,
+      "safe_js_ssrf.js": 2,
+      "safe_js_xss.js": 3,
+      "safe_ssrf.py": 3,
+      "safe_ts_xss.ts": 2,
+      "safe_xss.py": 3,
+      "vuln_cmd_injection.py": 4,
+      "vuln_debug.py": 2,
+      "vuln_eval.py": 4,
+      "vuln_hardcoded_secret.py": 1,
+      "vuln_js_cmd.js": 2,
+      "vuln_js_eval.js": 5,
+      "vuln_js_path.js": 2,
+      "vuln_js_secret.js": 2,
+      "vuln_js_sqli.js": 1,
+      "vuln_js_ssrf.js": 2,
+      "vuln_js_weak_crypto.js": 1,
+      "vuln_js_xss.js": 3,
+      "vuln_path_traversal.py": 2,
+      "vuln_pickle.py": 2,
+      "vuln_sqli.py": 2,
+      "vuln_ssrf.py": 3,
+      "vuln_ts_cmd.ts": 1,
+      "vuln_ts_xss.ts": 2,
+      "vuln_weak_crypto.py": 1,
+      "vuln_xss.py": 3,
+      "vuln_yaml.py": 1
+    },
+    "groups": {
+      "python": {
+        "samples": 24,
+        "tp": 11,
+        "fp": 3,
+        "tn": 9,
+        "fn": 1,
+        "recall": 0.917,
+        "precision": 0.786,
+        "fpr": 0.25,
+        "missed": [
+          "vuln_weak_random.py"
+        ],
+        "false_alarms": [
+          "safe_eval_startup.py",
+          "safe_ssrf.py",
+          "safe_xss.py"
+        ]
+      },
+      "javascript": {
+        "samples": 18,
+        "tp": 8,
+        "fp": 6,
+        "tn": 3,
+        "fn": 1,
+        "recall": 0.889,
+        "precision": 0.571,
+        "fpr": 0.667,
+        "missed": [
+          "vuln_js_weak_random.js"
+        ],
+        "false_alarms": [
+          "safe_js_cmd.js",
+          "safe_js_eval.js",
+          "safe_js_path.js",
+          "safe_js_sqli.js",
+          "safe_js_ssrf.js",
+          "safe_js_xss.js"
+        ]
+      },
+      "typescript": {
+        "samples": 6,
+        "tp": 2,
+        "fp": 1,
+        "tn": 2,
+        "fn": 1,
+        "recall": 0.667,
+        "precision": 0.667,
+        "fpr": 0.333,
+        "missed": [
+          "vuln_ts_sqli.ts"
+        ],
+        "false_alarms": [
+          "safe_ts_xss.ts"
+        ]
+      },
+      "all": {
+        "samples": 48,
+        "tp": 21,
+        "fp": 10,
+        "tn": 14,
+        "fn": 3,
+        "recall": 0.875,
+        "precision": 0.677,
+        "fpr": 0.417,
+        "missed": [
+          "vuln_js_weak_random.js",
+          "vuln_ts_sqli.ts",
+          "vuln_weak_random.py"
+        ],
+        "false_alarms": [
+          "safe_eval_startup.py",
+          "safe_js_cmd.js",
+          "safe_js_eval.js",
+          "safe_js_path.js",
+          "safe_js_sqli.js",
+          "safe_js_ssrf.js",
+          "safe_js_xss.js",
+          "safe_ssrf.py",
+          "safe_ts_xss.ts",
+          "safe_xss.py"
+        ]
+      }
+    }
+  },
+  "raw_semgrep": {
+    "findings_total": 59,
+    "findings_by_file": {
+      "safe_eval_startup.py": 1,
+      "safe_js_cmd.js": 1,
+      "safe_js_eval.js": 2,
+      "safe_js_path.js": 4,
+      "safe_js_sqli.js": 1,
+      "safe_js_ssrf.js": 2,
+      "safe_js_xss.js": 3,
+      "safe_ssrf.py": 2,
+      "safe_ts_xss.ts": 2,
+      "safe_xss.py": 3,
+      "vuln_cmd_injection.py": 3,
+      "vuln_debug.py": 2,
+      "vuln_eval.py": 3,
+      "vuln_js_cmd.js": 2,
+      "vuln_js_eval.js": 4,
+      "vuln_js_path.js": 2,
+      "vuln_js_secret.js": 1,
+      "vuln_js_sqli.js": 1,
+      "vuln_js_ssrf.js": 2,
+      "vuln_js_weak_crypto.js": 1,
+      "vuln_js_xss.js": 3,
+      "vuln_path_traversal.py": 1,
+      "vuln_pickle.py": 1,
+      "vuln_sqli.py": 2,
+      "vuln_ssrf.py": 2,
+      "vuln_ts_cmd.ts": 1,
+      "vuln_ts_xss.ts": 2,
+      "vuln_weak_crypto.py": 1,
+      "vuln_xss.py": 3,
+      "vuln_yaml.py": 1
+    },
+    "groups": {
+      "python": {
+        "samples": 24,
+        "tp": 10,
+        "fp": 3,
+        "tn": 9,
+        "fn": 2,
+        "recall": 0.833,
+        "precision": 0.769,
+        "fpr": 0.25,
+        "missed": [
+          "vuln_hardcoded_secret.py",
+          "vuln_weak_random.py"
+        ],
+        "false_alarms": [
+          "safe_eval_startup.py",
+          "safe_ssrf.py",
+          "safe_xss.py"
+        ]
+      },
+      "javascript": {
+        "samples": 18,
+        "tp": 8,
+        "fp": 6,
+        "tn": 3,
+        "fn": 1,
+        "recall": 0.889,
+        "precision": 0.571,
+        "fpr": 0.667,
+        "missed": [
+          "vuln_js_weak_random.js"
+        ],
+        "false_alarms": [
+          "safe_js_cmd.js",
+          "safe_js_eval.js",
+          "safe_js_path.js",
+          "safe_js_sqli.js",
+          "safe_js_ssrf.js",
+          "safe_js_xss.js"
+        ]
+      },
+      "typescript": {
+        "samples": 6,
+        "tp": 2,
+        "fp": 1,
+        "tn": 2,
+        "fn": 1,
+        "recall": 0.667,
+        "precision": 0.667,
+        "fpr": 0.333,
+        "missed": [
+          "vuln_ts_sqli.ts"
+        ],
+        "false_alarms": [
+          "safe_ts_xss.ts"
+        ]
+      },
+      "all": {
+        "samples": 48,
+        "tp": 20,
+        "fp": 10,
+        "tn": 14,
+        "fn": 4,
+        "recall": 0.833,
+        "precision": 0.667,
+        "fpr": 0.417,
+        "missed": [
+          "vuln_hardcoded_secret.py",
+          "vuln_js_weak_random.js",
+          "vuln_ts_sqli.ts",
+          "vuln_weak_random.py"
+        ],
+        "false_alarms": [
+          "safe_eval_startup.py",
+          "safe_js_cmd.js",
+          "safe_js_eval.js",
+          "safe_js_path.js",
+          "safe_js_sqli.js",
+          "safe_js_ssrf.js",
+          "safe_js_xss.js",
+          "safe_ssrf.py",
+          "safe_ts_xss.ts",
+          "safe_xss.py"
+        ]
+      }
+    }
+  }
+}
