@@ -42,6 +42,7 @@ READ_EXACT = frozenset({
     "/api/projects",
     "/api/schedules",
     "/api/vcs/repos",
+    "/api/vcs/connections",  # link status only; writes need a key
     "/api/notifications",
     "/api/cert-domains",
     "/api/uptime-targets",
