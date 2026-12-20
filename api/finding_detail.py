@@ -49,6 +49,12 @@ def _text(value) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
+def _ltr(value: str) -> str:
+    """Wrap a Latin-script token in bidi isolates so Arabic prose
+    around it keeps its reading order (rule ids, file paths)."""
+    return f"\u2066{value}\u2069" if value else value
+
+
 def _cause(row: dict) -> dict:
     ai = _text(row.get("ai_explanation"))
     if ai:
@@ -61,14 +67,14 @@ def _cause(row: dict) -> dict:
     message = _text(row.get("message"))
     file = _text(row.get("file"))
     line = row.get("line")
-    where_ar = f" في {file}" + (f" (السطر {line})" if line else "") \
+    where_ar = f" في {_ltr(file)}" + (f" (السطر {line})" if line else "") \
         if file else ""
     where_en = f" in {file}" + (f" (line {line})" if line else "") \
         if file else ""
-    msg_ar = f": {message}" if message else ""
+    msg_ar = f" رسالة القاعدة: {_ltr(message)}." if message else ""
     msg_en = f": {message}" if message else ""
     return {
-        "text_ar": (f"رصدت أداة {tool} النمط «{rule}»{where_ar}{msg_ar}. "
+        "text_ar": (f"رصدت أداة {_ltr(tool)} النمط «{_ltr(rule)}»{where_ar}.{msg_ar} "
                     "هذا وصف القاعدة نفسها كما سجّلها الفحص، وليس "
                     "تحليلاً إضافياً — راجع الكود عند هذا الموضع "
                     "للتأكد من السياق قبل أي تعديل."),
@@ -86,7 +92,7 @@ def _reproduction(row: dict) -> dict:
     file = _text(row.get("file"))
     line = row.get("line")
     rule = _text(row.get("rule_id")) or "unknown-rule"
-    loc_ar = f"{file}" + (f" عند السطر {line}" if line else "") \
+    loc_ar = f"{_ltr(file)}" + (f" عند السطر {line}" if line else "") \
         if file else "الموضع المذكور في النتيجة"
     loc_en = f"{file}" + (f" at line {line}" if line else "") \
         if file else "the location named in the finding"
@@ -94,7 +100,7 @@ def _reproduction(row: dict) -> dict:
         "steps_ar": [
             f"افتح {loc_ar} في نسختك من الكود واقرأ الدالة أو الكتلة "
             "المحيطة كاملة، لا السطر وحده.",
-            f"راجع النمط الذي رصدته القاعدة «{rule}»: من أين تأتي "
+            f"راجع النمط الذي رصدته القاعدة «{_ltr(rule)}»: من أين تأتي "
             "البيانات التي تصل إليه، وهل تمرّ بتحقق أو تنقية قبل "
             "الوصول؟ تتبّع ذلك بقراءة الكود فقط.",
             "في نسخة محلية أو بيئة تجريبية من مشروعك (ليس الإنتاج)، "
