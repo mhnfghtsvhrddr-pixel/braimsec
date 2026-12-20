@@ -224,6 +224,7 @@
     font-family: Consolas, monospace; font-size: 0.9rem; color: var(--amber);
   }
   .warn { color: var(--amber); font-size: 0.88rem; }
+.hint{color:var(--muted);font-size:0.82rem;line-height:1.7;margin:0.45rem 0 0;overflow-wrap:anywhere}
   .notice { background: rgba(210,153,34,.1); border: 1px solid var(--amber); color: var(--amber);
     border-radius: 12px; padding: 1rem 1.3rem; margin-bottom: 1.2rem; font-size: 0.92rem; }
   pre.diff {
@@ -545,6 +546,7 @@
 <script>
 let _authMode = 'login';
 let _resetToken = new URLSearchParams(location.search).get('reset_token') || '';
+let _inviteToken = (location.hash.match(/invite=([^&]+)/) || [])[1] || '';
 /* قفل تمرير الصفحة تلقائياً خلف أي نافذة عائمة: مراقب واحد يغطي كل
    النوافذ (modal-back + auth + preview) — الحالية وأي نافذة مستقبلية —
    فاللمس/السحب خلف النافذة لا يحرّك الصفحة من ورائها على الموبايل. */
@@ -560,11 +562,11 @@ function updateBodyScrollLock() {
 new MutationObserver(updateBodyScrollLock).observe(document.body, {
   attributes: true, subtree: true, attributeFilter: ["hidden", "style"]
 });
-function openAuthModal(){ document.getElementById('auth-modal').style.display='flex'; authTab(_resetToken?'reset':_authMode); }
+function openAuthModal(){ document.getElementById('auth-modal').style.display='flex'; authTab(_inviteToken?'invite':(_resetToken?'reset':_authMode)); }
 function closeAuthModal(){ document.getElementById('auth-modal').style.display='none'; document.getElementById('auth-err').textContent=''; }
 function authTab(m){ _authMode=m;
-  const titles={login:t("auth.title_in"),register:t("auth.tab_register"),forgot:t("auth.forgot_t"),reset:t("auth.reset_t")};
-  const gos={login:t("auth.go"),register:t("auth.go_reg"),forgot:t("auth.go_forgot"),reset:t("auth.go_reset")};
+  const titles={login:t("auth.title_in"),register:t("auth.tab_register"),forgot:t("auth.forgot_t"),reset:t("auth.reset_t"),invite:t("auth.invite_t")};
+  const gos={login:t("auth.go"),register:t("auth.go_reg"),forgot:t("auth.go_forgot"),reset:t("auth.go_reset"),invite:t("auth.go_invite")};
   document.getElementById('auth-title').textContent=titles[m]||titles.login;
   document.getElementById('auth-go').textContent=gos[m]||gos.login;
   document.getElementById('tab-login').style.opacity=m==='login'?1:.5;
@@ -583,6 +585,15 @@ async function submitAuth(){
       if(!r.ok) throw new Error(t("err.http")+r.status);
       err.style.color='#4ade80'; err.textContent=t("auth.reset_sent");
       return;
+    }
+    if(_authMode==='invite'){
+      const r=await fetch('/api/team/invites/accept',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:_inviteToken,email,password})});
+      const j=await r.json();
+      if(!r.ok) throw new Error(j.detail||(t("err.http_pre")+r.status));
+      _inviteToken=''; history.replaceState(null,'',location.pathname);
+      localStorage.setItem('braimsec_key', j.session_token);
+      document.getElementById('api-key').value=j.session_token;
+      closeAuthModal(); refreshAuthBtn(); location.reload(); return;
     }
     if(_authMode==='reset'){
       const r=await fetch('/api/auth/reset',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:_resetToken,new_password:password})});
@@ -620,7 +631,7 @@ async function logoutAuth(){
   refreshAuthBtn(); location.reload();
 }
 document.addEventListener('DOMContentLoaded', refreshAuthBtn);
-document.addEventListener('DOMContentLoaded', ()=>{ if(_resetToken) openAuthModal(); });
+document.addEventListener('DOMContentLoaded', ()=>{ if(_resetToken || _inviteToken) openAuthModal(); });
 </script>
 
 <nav>
@@ -965,6 +976,22 @@ document.addEventListener('DOMContentLoaded', ()=>{ if(_resetToken) openAuthModa
     </div>
     <div id="keys-notice"></div>
     <div id="keys-wrap"></div>
+    <div class="toolbar" style="margin-top:2rem">
+      <h2 data-i18n="team.title">👥 الفريق والصلاحيات</h2>
+    </div>
+    <p class="hint" data-i18n="team.desc">ادعُ أعضاء برابط لمرة واحدة تشاركه بنفسك (لا يُرسل إيميل). المشاهد يشاهد النتائج، العضو يفحص ويراجع، المدير يدير الفريق والمفاتيح، والمالك وحده يدير الفوترة.</p>
+    <div class="row" style="flex-wrap:wrap;gap:0.5rem;margin:0.8rem 0">
+      <input type="email" id="team-email" dir="ltr" data-i18n-ph="team.email_ph" placeholder="بريد العضو" style="flex:1 1 220px;min-width:0">
+      <select id="team-role" style="flex:0 1 180px;min-width:0">
+        <option value="viewer" data-i18n="keym.r_viewer">مشاهد — قراءة فقط</option>
+        <option value="member" selected data-i18n="keym.r_member">عضو — فحص ومراجعة</option>
+        <option value="admin" data-i18n="keym.r_admin">مدير — إدارة المفاتيح أيضاً</option>
+      </select>
+      <button class="btn" data-i18n="team.invite" onclick="createTeamInvite()">إنشاء رابط دعوة</button>
+    </div>
+    <p class="hint" data-i18n="team.seats_note">عدد المقاعد حسب خطتك؛ الدعوة تُرفض عند امتلائها.</p>
+    <div id="team-msg" aria-live="polite"></div>
+    <div id="team-wrap"></div>
   </section>
   <section id="view-leads" hidden>
     <div class="toolbar">
@@ -1157,6 +1184,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ if(_resetToken) openAuthModa
     <input type="text" id="target-path" placeholder="/path/to/code" dir="ltr">
     <label data-i18n="scanm.zip_l">أو ارفع ملف مضغوط (zip)</label>
     <input type="file" id="zip-file" accept=".zip">
+    <p class="hint" data-i18n="scanm.zip_limits">ZIP فقط، حتى 50 MB مضغوطاً / 500 MB بعد الفك، 10,000 ملف كحد أقصى و100 MB للملف الواحد. يُفحص بعزل وتُحذف المصادر بعد الفحص؛ الأكبر أو غير الآمن يُرفض.</p>
     <div class="row">
       <button class="btn" data-i18n="scanm.start" onclick="startScan()">ابدأ الفحص</button>
       <button class="btn-ghost" data-i18n="cmn.cancel" onclick="closeModal()">إلغاء</button>
@@ -1258,6 +1286,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ if(_resetToken) openAuthModa
       <p class="lead" data-i18n="ob.p3_lead">ارفع ملف <b>zip</b> لمشروعك وشغّل أول فحص حقيقي — ستظهر النتيجة هنا مباشرة:</p>
       <label data-i18n="ob.p3_file">ملف المشروع (zip)</label>
       <input type="file" id="ob-zip" accept=".zip">
+      <p class="hint" data-i18n="scanm.zip_limits">ZIP فقط، حتى 50 MB مضغوطاً / 500 MB بعد الفك، 10,000 ملف كحد أقصى و100 MB للملف الواحد. يُفحص بعزل وتُحذف المصادر بعد الفحص؛ الأكبر أو غير الآمن يُرفض.</p>
       <div class="row"><button class="btn" id="ob-scan-btn" data-i18n="ob.p3_start" onclick="obStartScan()">🚀 ابدأ أول فحص</button></div>
       <p id="ob-scan-err" style="color:var(--red);font-size:0.85rem;margin-top:0.6rem"></p>
       <div id="ob-scan-prog" hidden>
@@ -1719,6 +1748,51 @@ const I18N = {
   "vcss.done": "تم، حفظته",
   "scanm.title": "🚀 بدء فحص جديد",
   "scanm.zip_l": "أو ارفع ملف مضغوط (zip)",
+  "scanm.zip_limits": "ZIP فقط، حتى 50 MB مضغوطاً / 500 MB بعد الفك، 10,000 ملف كحد أقصى و100 MB للملف الواحد. يُفحص بعزل وتُحذف المصادر بعد الفحص؛ الأكبر أو غير الآمن يُرفض.",
+  "scanm.zip_type": "الملف المقبول هو .zip فقط",
+  "scanm.zip_big": "ملف ZIP أكبر من حد 50 MB — صغّره أو استبعد الملفات غير اللازمة",
+  "team.title": "👥 الفريق والصلاحيات",
+  "team.desc": "ادعُ أعضاء برابط لمرة واحدة تشاركه بنفسك (لا يُرسل إيميل). المشاهد يشاهد النتائج، العضو يفحص ويراجع، المدير يدير الفريق والمفاتيح، والمالك وحده يدير الفوترة.",
+  "team.email_ph": "بريد العضو",
+  "team.invite": "إنشاء رابط دعوة",
+  "team.members": "الأعضاء",
+  "team.invites": "الدعوات المعلقة",
+  "team.none_members": "لا أعضاء بعد — ادعُ أول عضو بالرابط.",
+  "team.none_invites": "لا دعوات معلقة.",
+  "team.remove": "إزالة",
+  "team.revoke": "إلغاء الدعوة",
+  "team.remove_c": "إزالة هذا العضو وإبطال جلساته فوراً؟",
+  "team.link_ready": "رابط الدعوة جاهز — انسخه وشاركه بنفسك. يعمل مرة واحدة وينتهي خلال 7 أيام، ولا يُرسل أي إيميل:",
+  "team.copy_link": "نسخ الرابط",
+  "team.expires": "تنتهي",
+  "team.status_pending": "معلقة",
+  "team.need_email": "أدخل بريد العضو",
+  "team.seats_note": "عدد المقاعد حسب خطتك؛ الدعوة تُرفض عند امتلائها.",
+  "auth.invite_t": "قبول دعوة الفريق",
+  "auth.go_invite": "قبول الدعوة وإنشاء الحساب",
+  "dep.title": "📦 مراقبة التبعيات المستمرة",
+  "dep.desc": "نحفظ إصدارات المكتبات المثبتة عند كل فحص ونعيد فحصها يومياً ضد OSV، فتظهر الثغرة المكتشفة لاحقاً حتى بلا تغيير بالكود. التنبيهات هنا باللوحة فقط.",
+  "dep.none": "لا لقطات تبعيات بعد — شغّل فحصاً على مشروع فيه ملف تبعيات (requirements.txt أو package-lock.json وغيرها).",
+  "dep.no_alerts": "لا تنبيهات تبعيات جديدة.",
+  "dep.pins": "حزمة مثبتة",
+  "dep.targets": "هدف مراقب",
+  "dep.unack": "تنبيه غير مؤكد",
+  "dep.last_check": "آخر فحص دوري",
+  "dep.never": "لم يُفحص دورياً بعد",
+  "dep.ack": "تأكيد",
+  "dep.acked": "مؤكد",
+  "dep.fixed_in": "الإصدار الآمن",
+  "dep.fixed_unknown": "غير معروف من المصدر بعد",
+  "dep.affected": "المتأثر",
+  "ai.not_configured": "🤖 إصلاح AI غير مهيأ على هذا السيرفر حالياً — يظهر الإرشاد النصي العام الموسوم، وإعادة الفحص بعد الإصلاح تعمل. توليد تعديل كود بالذكاء الاصطناعي يحتاج ضبط مفتاح المزوّد من مالك المنصة.",
+  "ai.configured": "🤖 إصلاح AI مهيأ: يمكنك توليد تعديل كود مقترح مع السبب، ثم إعادة الفحص بعد تطبيقه.",
+  "secr.dep_pkg": "الحزمة",
+  "secr.dep_current": "الإصدار الحالي المتأثر",
+  "secr.dep_fixed": "الإصدار الآمن (من OSV)",
+  "secr.dep_fixed_unknown": "غير معروف من المصدر — لا نخترع رقماً",
+  "secr.dep_advisory": "التنبيه",
+  "secr.secret_note": "سر مكشوف — القيمة مقنّعة",
+  "fix.rescan_after": "🔁 طبّقت الإصلاح؟ أعد الفحص",
   "scanm.start": "ابدأ الفحص",
   "scanm.cancel": "إلغاء",
   "fixm.title": "🤖 اقتراح الإصلاح",
@@ -2531,6 +2605,51 @@ const I18N = {
   "vcss.done": "Done, saved it",
   "scanm.title": "🚀 Start new scan",
   "scanm.zip_l": "Or upload a zip file",
+  "scanm.zip_limits": "ZIP only, up to 50 MB compressed / 500 MB extracted, 10,000 entries max and 100 MB per file. Scanned in isolation and sources deleted afterwards; oversized or unsafe archives are rejected.",
+  "scanm.zip_type": "Only .zip files are accepted",
+  "scanm.zip_big": "ZIP is larger than the 50 MB limit — shrink it or exclude unneeded files",
+  "team.title": "👥 Team & permissions",
+  "team.desc": "Invite members with a one-time link you share yourself (no email is sent). Viewer sees results, member scans and triages, admin manages team/keys, owner alone manages billing.",
+  "team.email_ph": "Member email",
+  "team.invite": "Create invite link",
+  "team.members": "Members",
+  "team.invites": "Pending invites",
+  "team.none_members": "No members yet — invite the first one by link.",
+  "team.none_invites": "No pending invites.",
+  "team.remove": "Remove",
+  "team.revoke": "Revoke invite",
+  "team.remove_c": "Remove this member and revoke their sessions immediately?",
+  "team.link_ready": "Invite link ready — copy and share it yourself. Single-use, expires in 7 days, no email is sent:",
+  "team.copy_link": "Copy link",
+  "team.expires": "Expires",
+  "team.status_pending": "Pending",
+  "team.need_email": "Enter the member email",
+  "team.seats_note": "Seats follow your plan; invites are refused when full.",
+  "auth.invite_t": "Accept team invite",
+  "auth.go_invite": "Accept invite & create account",
+  "dep.title": "📦 Continuous dependency monitoring",
+  "dep.desc": "Pinned library versions are captured at each scan and re-checked daily against OSV, so a vulnerability disclosed later appears even with no code change. Alerts live in this dashboard only.",
+  "dep.none": "No dependency snapshots yet — run a scan on a project with a dependency manifest (requirements.txt, package-lock.json, ...).",
+  "dep.no_alerts": "No new dependency alerts.",
+  "dep.pins": "pinned packages",
+  "dep.targets": "monitored targets",
+  "dep.unack": "unacknowledged alerts",
+  "dep.last_check": "Last periodic check",
+  "dep.never": "Not checked periodically yet",
+  "dep.ack": "Acknowledge",
+  "dep.acked": "Acknowledged",
+  "dep.fixed_in": "Fixed version",
+  "dep.fixed_unknown": "Not known from the source yet",
+  "dep.affected": "Affected",
+  "ai.not_configured": "🤖 AI fixing is not configured on this server yet — labelled generic guidance is shown and rescan after fixing works. Generating an AI code change needs the platform owner to configure a provider key.",
+  "ai.configured": "🤖 AI fixing is configured: generate a proposed code change with its reason, then rescan after applying it.",
+  "secr.dep_pkg": "Package",
+  "secr.dep_current": "Current affected version",
+  "secr.dep_fixed": "Fixed version (from OSV)",
+  "secr.dep_fixed_unknown": "Not known from the source — we do not invent one",
+  "secr.dep_advisory": "Advisory",
+  "secr.secret_note": "Exposed secret — value masked",
+  "fix.rescan_after": "🔁 Applied the fix? Rescan",
   "scanm.start": "Start scan",
   "scanm.cancel": "Cancel",
   "fixm.title": "🤖 Fix suggestion",
@@ -3073,7 +3192,7 @@ function showView(name) {
   if (name === "reports") loadReportSchedules();
   if (name === "vcs") loadVcsRepos();
   if (name === "billing") loadBilling();
-  if (name === "keys") loadKeys();
+  if (name === "keys") { loadKeys(); loadTeam(); }
   if (name === "leads") loadLeads();
   if (name === "seccerts") loadSecCerts();
 }
@@ -3096,12 +3215,15 @@ async function loadSecurityOverview() {
     return;
   }
   wrap.innerHTML =
+    `<div id="sec-ai-status"></div><div id="sec-dep-wrap"></div>` +
     renderSecPanels(data.summary) +
     renderSecCards(data.summary) +
     renderSecTrend(data.trend) +
     renderSecProjects(data.projects) +
     renderSecRecent(data.recent_scans) +
     renderSecFindingsShell();
+  loadAiStatus();
+  loadDepAlerts();
   loadSecFindings();
 }
 
@@ -3476,7 +3598,16 @@ function renderSecFinding(f) {
     : ((f.reproduction || {}).steps_en || (f.reproduction || {}).steps_ar)) || [];
   const fixText = secPick(f.fix, "text_ar", "text_en");
   const fixDiff = (f.fix || {}).diff || "";
-  const hasFix = !!(fixText || fixDiff);
+  const hasStoredFix = (f.fix || {}).source === "ai_fix_cached" && !!fixDiff;
+  const dep = f.dependency || null;
+  const depHtml = dep ? `<h4>${t("secr.dep_pkg")}</h4><div class="sec-f-meta">` +
+    `<div><span class="sec-k">${t("secr.dep_pkg")}:</span> <code dir="ltr">${esc(dep.package || "—")}</code></div>` +
+    `<div><span class="sec-k">${t("secr.dep_current")}:</span> <code dir="ltr">${esc(dep.current_version || "—")}</code></div>` +
+    `<div><span class="sec-k">${t("secr.dep_fixed")}:</span> ` +
+    (dep.fixed_version ? `<code dir="ltr">${esc(dep.fixed_version)}</code>` : esc(t("secr.dep_fixed_unknown"))) + `</div>` +
+    `<div><span class="sec-k">${t("secr.dep_advisory")}:</span> <code dir="ltr">${esc(dep.cve || dep.advisory_id || "—")}</code></div></div>` : "";
+  const secretHtml = f.secret ? `<div class="notice">🔐 <b>${t("secr.secret_note")}</b> — ` +
+    `${esc(secPick(f.secret, "note_ar", "note_en"))}</div>` : "";
   const fid = Number(f.id) || 0;
   const noKey = !getKey();
   const ai = f.ai_verdict
@@ -3507,6 +3638,7 @@ function renderSecFinding(f) {
     `<div><span class="sec-k">${t("secr.triage_status")}:</span> ${esc(t("secr.tri_" + tri) === "secr.tri_" + tri ? tri : t("secr.tri_" + tri))}</div>` +
     ai + `</div>` +
     (f.message ? `<h4>${t("secr.message")}</h4><p>${esc(f.message)}</p>` : "") +
+    depHtml + secretHtml +
     `<h4>${t("secr.cause")}${secSrcChip((f.cause || {}).source)}</h4>` +
     (cause ? `<p>${esc(cause)}</p>` : `<p class="sec-none">${t("secr.cause_none")}</p>`) +
     `<h4>${t("secr.repro")}${secSrcChip((f.reproduction || {}).source)}</h4>` +
@@ -3518,12 +3650,14 @@ function renderSecFinding(f) {
     ((f.fix || {}).caveats ? `<div class="notice">⚠️ ${esc(f.fix.caveats)}</div>` : "") +
     (fixDiff
       ? `<pre class="diff sec-diff">${esc(fixDiff)}</pre>`
-      : `<p class="warn">${hasFix ? t("secr.fix_no_diff") : t("secr.fix_none")}</p>`) +
+      : `<p class="warn">${t("secr.fix_no_diff")}</p>`) +
     checksHtml +
     `<div class="sec-rescan-row" style="margin-top:0.8rem">` +
-    `<button class="btn-small sec-rescan-btn" onclick="askFix(${fid}, ${hasFix ? 1 : 0})"` +
-    (noKey ? ` disabled title="${esc(t("secr.rescan_need_key"))}"` : "") +
-    `>${hasFix ? t("detail.view_fix") : t("detail.ask_fix")}</button></div>` +
+    `<button class="btn-small sec-rescan-btn" onclick="askFix(${fid}, ${hasStoredFix ? 1 : 0}, '${esc(f.scan_id || "")}')"` +
+    ((noKey || (!hasStoredFix && aiStatus && !aiStatus.configured))
+      ? ` disabled title="${esc(t(noKey ? "secr.rescan_need_key" : "ai.not_configured"))}"` : "") +
+    `>${hasStoredFix ? t("detail.view_fix") : t("detail.ask_fix")}</button>` +
+    (f.scan_id ? secRescanBtn(f.scan_id) : "") + `</div>` +
     `</div></details>`;
 }
 
@@ -3726,7 +3860,7 @@ async function loadFindings() {
       <th>${t("th.sev")}</th><th>${t("th.tool")}</th><th>${t("th.loc")}</th><th>${t("th.ai")}</th><th>${t("th.triage")}</th><th>${t("th.desc")}</th><th></th>
     </tr></thead><tbody>` + rows.map(f => {
     const loc = (f.file ? esc(String(f.file).split("/").pop()) : "—") + (f.line != null ? `:${f.line}` : "");
-    const fixBtn = `<button class="btn-small" onclick="askFix(${f.id}, ${f.has_fix ? 1 : 0})">${f.has_fix ? t("detail.view_fix") : t("detail.ask_fix")}</button>`;
+    const fixBtn = `<button class="btn-small" onclick="askFix(${f.id}, ${f.has_fix ? 1 : 0}, '${esc(currentScan || "")}')">${f.has_fix ? t("detail.view_fix") : t("detail.ask_fix")}</button>`;
     const tri = f.triage_status || "open";
     const triOpts = Object.keys(TRIAGE_AR).map(s =>
       `<option value="${s}"${s === tri ? " selected" : ""}>${TRIAGE_AR[s]}</option>`).join("");
@@ -3789,12 +3923,21 @@ function showScans() {
 function openModal() { document.getElementById("modal-back").hidden = false; document.getElementById("modal-err").textContent = ""; }
 function closeModal() { document.getElementById("modal-back").hidden = true; }
 
+function validateZipFile(file) {
+  if (!file) return "";
+  if (!/\.zip$/i.test(file.name || "")) return t("scanm.zip_type");
+  if (file.size > 50 * 1024 * 1024) return t("scanm.zip_big");
+  return "";
+}
+
 async function startScan() {
   const err = document.getElementById("modal-err");
   err.textContent = "";
   const fd = new FormData();
   const path = document.getElementById("target-path").value.trim();
   const file = document.getElementById("zip-file").files[0];
+  const zipErr = validateZipFile(file);
+  if (zipErr) { err.textContent = zipErr; return; }
   if (file) fd.append("file", file);
   else if (path) fd.append("target_path", path);
   else { err.textContent = t("scanm.need_target"); return; }
@@ -3881,7 +4024,16 @@ async function downloadExecutive() {
 }
 
 /* ---------- اقتراح الإصلاح ---------- */
-async function askFix(findingId, hasFix) {
+let aiStatus = null;
+async function loadAiStatus() {
+  const el = document.getElementById("sec-ai-status");
+  try { aiStatus = await api("/ai/status"); } catch (e) { aiStatus = null; }
+  if (el && aiStatus)
+    el.innerHTML = `<div class="notice" style="margin-bottom:1rem">${t(aiStatus.configured ? "ai.configured" : "ai.not_configured")}</div>`;
+  if (document.getElementById("sec-find-list")) loadSecFindings();
+}
+
+async function askFix(findingId, hasFix, scanId) {
   if (!hasFix) {
     const ok = confirm(t("fix.confirm"));
     if (!ok) return;
@@ -3891,12 +4043,12 @@ async function askFix(findingId, hasFix) {
   document.getElementById("fix-back").hidden = false;
   try {
     const r = await api(`/findings/${findingId}/fix-suggestion`, { method: "POST" });
-    renderFix(r.suggestion, r.cached);
+    renderFix(r.suggestion, r.cached, scanId);
   } catch (e) {
     body.innerHTML = `<div class="notice">⚠️ ${esc(e.message)}</div>`;
   }
 }
-function renderFix(s, cached) {
+function renderFix(s, cached, scanId) {
   const conf = s.confidence != null ? Math.round(s.confidence * 100) + "٪" : "—";
   const checks = s.checks || {};
   const okIcon = v => v ? "✅" : "❌";
@@ -3910,7 +4062,8 @@ function renderFix(s, cached) {
     ${s.explanation ? `<p style="margin-bottom:1rem;line-height:1.8">${esc(s.explanation)}</p>` : ""}
     ${s.caveats ? `<div class="notice">⚠️ ${esc(s.caveats)}</div>` : ""}
     ${s.diff ? `<h4 style="margin:1rem 0 0.5rem">${t("fix.diff_h")}</h4><pre class="diff">${esc(s.diff)}</pre>`
-             : `<p class="warn">${t("fix.no_diff")}</p>`}`;
+             : `<p class="warn">${t("fix.no_diff")}</p>`}
+    ${scanId ? `<div class="row" style="margin-top:1rem"><button class="btn" onclick="document.getElementById('fix-back').hidden=true;showView('security');secRescan('${esc(scanId)}')">${t("fix.rescan_after")}</button></div>` : ""}`;
 }
 
 /* ---------- الاشتراك والاستخدام ---------- */
@@ -4187,6 +4340,113 @@ async function revokeKey(id) {
     await api(`/keys/${id}`, { method: "DELETE" });
     loadKeys();
   } catch (e) { alert(t("keys.revoke_fail") + e.message); }
+}
+
+/* ---------- الفريق والصلاحيات ---------- */
+let lastInviteLink = "";
+async function loadTeam() {
+  const wrap = document.getElementById("team-wrap");
+  if (!wrap) return;
+  let data;
+  try { data = await api("/team/members"); }
+  catch (e) { wrap.innerHTML = `<div class="notice">🔒 ${esc(e.message)}</div>`; return; }
+  const members = data.members || [], invites = (data.invites || [])
+    .filter(i => i.status === "pending");
+  const roleSel = m => `<select onchange="changeMemberRole('${esc(m.id)}', this.value)" aria-label="${esc(t("th.role"))}">` +
+    ["viewer", "member", "admin", "owner"].map(r =>
+      `<option value="${r}"${m.role === r ? " selected" : ""}>${ROLE_AR[r] || r}</option>`).join("") + `</select>`;
+  wrap.innerHTML =
+    `<h3 style="margin:1rem 0 0.6rem">${t("team.members")}</h3>` +
+    (members.length
+      ? `<div style="overflow-x:auto"><table><thead><tr><th>${t("th.name")}</th><th>${t("th.role")}</th><th>${t("th.actions")}</th></tr></thead><tbody>` +
+        members.map(m => `<tr><td dir="ltr" style="text-align:start">${esc(m.email)}</td>` +
+          `<td>${roleSel(m)}</td>` +
+          `<td><button class="btn-danger" onclick="removeTeamMember('${esc(m.id)}')">${t("team.remove")}</button></td></tr>`).join("") +
+        `</tbody></table></div>`
+      : `<p class="hint">${t("team.none_members")}</p>`) +
+    `<h3 style="margin:1.2rem 0 0.6rem">${t("team.invites")}</h3>` +
+    (invites.length
+      ? `<div style="overflow-x:auto"><table><thead><tr><th>${t("th.name")}</th><th>${t("th.role")}</th><th>${t("th.status")}</th><th>${t("th.actions")}</th></tr></thead><tbody>` +
+        invites.map(i => `<tr><td dir="ltr" style="text-align:start">${esc(i.email)}</td>` +
+          `<td>${ROLE_AR[i.role] || esc(i.role)}</td>` +
+          `<td>${t("team.status_pending")} · ${t("team.expires")} ${fmtD(i.expires_at)}</td>` +
+          `<td><button class="btn-danger" onclick="revokeTeamInvite('${esc(i.id)}')">${t("team.revoke")}</button></td></tr>`).join("") +
+        `</tbody></table></div>`
+      : `<p class="hint">${t("team.none_invites")}</p>`);
+}
+async function createTeamInvite() {
+  const msg = document.getElementById("team-msg");
+  const email = document.getElementById("team-email").value.trim();
+  const role = document.getElementById("team-role").value;
+  if (!email) { msg.innerHTML = `<div class="notice">⚠️ ${t("team.need_email")}</div>`; return; }
+  try {
+    const r = await api("/team/invites", { method: "POST",
+      body: JSON.stringify({ email, role }) });
+    lastInviteLink = location.origin + r.invite_path;
+    msg.innerHTML = `<div class="notice">✅ ${t("team.link_ready")}<br>` +
+      `<code dir="ltr" style="overflow-wrap:anywhere">${esc(lastInviteLink)}</code><br>` +
+      `<button class="btn-small" onclick="copyInviteLink()">${t("team.copy_link")}</button></div>`;
+    document.getElementById("team-email").value = "";
+    loadTeam();
+  } catch (e) { msg.innerHTML = `<div class="notice">⚠️ ${esc(e.message)}</div>`; }
+}
+function copyInviteLink() {
+  navigator.clipboard.writeText(lastInviteLink)
+    .then(() => alert(t("cmn.copied")), () => alert(t("keys.copy_fail")));
+}
+async function revokeTeamInvite(id) {
+  try { await api(`/team/invites/${encodeURIComponent(id)}`, { method: "DELETE" }); loadTeam(); }
+  catch (e) { alert(e.message); }
+}
+async function changeMemberRole(id, role) {
+  try {
+    await api(`/team/members/${encodeURIComponent(id)}`,
+      { method: "PATCH", body: JSON.stringify({ role }) });
+    loadTeam();
+  } catch (e) { alert(e.message); loadTeam(); }
+}
+async function removeTeamMember(id) {
+  if (!confirm(t("team.remove_c"))) return;
+  try { await api(`/team/members/${encodeURIComponent(id)}`, { method: "DELETE" }); loadTeam(); }
+  catch (e) { alert(e.message); }
+}
+
+/* ---------- مراقبة التبعيات ---------- */
+async function loadDepAlerts() {
+  const wrap = document.getElementById("sec-dep-wrap");
+  if (!wrap) return;
+  let data;
+  try { data = await api("/dependency-alerts"); }
+  catch (e) { wrap.innerHTML = ""; return; }
+  const totals = data.totals || {}, alerts = data.alerts || [];
+  const head = `<div class="sec-panel" style="margin-bottom:1.5rem"><h3>${t("dep.title")}</h3>` +
+    `<p class="hint">${t("dep.desc")}</p>` +
+    `<p class="hint"><b>${totals.targets ?? totals.snapshots ?? 0}</b> ${t("dep.targets")} · ` +
+    `<b>${totals.pins ?? 0}</b> ${t("dep.pins")} · ` +
+    `<b>${totals.unacknowledged_alerts ?? 0}</b> ${t("dep.unack")} · ` +
+    `${t("dep.last_check")}: ${totals.latest_checked_at ? fmtDT(totals.latest_checked_at) : t("dep.never")}</p>`;
+  if (!totals.snapshots) { wrap.innerHTML = head + `<p class="hint">${t("dep.none")}</p></div>`; return; }
+  const rows = alerts.map(a => {
+    const sev = { critical: "critical", high: "high", medium: "medium", low: "low" }[a.severity] || "";
+    const ack = a.acknowledged_at
+      ? `<span class="badge b-done">${t("dep.acked")}</span>`
+      : `<button class="btn-small" onclick="ackDepAlert(${Number(a.id) || 0})" ${getKey() ? "" : "disabled"}>${t("dep.ack")}</button>`;
+    return `<tr><td dir="ltr" style="text-align:start"><b>${esc(a.name)}</b> ${esc(a.version)}` +
+      `<div class="meta">${esc(a.target_name || "")}</div></td>` +
+      `<td>${sev ? `<span style="color:${SEC_COLOR[sev]}"><b>${t("sec." + sev)}</b></span>` : esc(a.severity || "—")}` +
+      `<div class="meta" dir="ltr" style="text-align:start">${esc(a.vuln_id || "")}</div></td>` +
+      `<td>${a.fixed_version ? `<code dir="ltr">${esc(a.fixed_version)}</code>` : esc(t("dep.fixed_unknown"))}</td>` +
+      `<td>${ack}</td></tr>`;
+  }).join("");
+  wrap.innerHTML = head + (alerts.length
+    ? `<div style="overflow-x:auto"><table><thead><tr><th>${t("secr.dep_pkg")}</th>` +
+      `<th>${t("secr.dep_advisory")}</th><th>${t("dep.fixed_in")}</th><th>${t("th.actions")}</th></tr></thead>` +
+      `<tbody>${rows}</tbody></table></div>`
+    : `<p class="hint">${t("dep.no_alerts")}</p>`) + `</div>`;
+}
+async function ackDepAlert(id) {
+  try { await api(`/dependency-alerts/${id}/ack`, { method: "POST" }); loadDepAlerts(); }
+  catch (e) { alert(e.message); }
 }
 
 /* ---------- تطور الثغرات عبر الزمن ---------- */
@@ -5612,6 +5872,8 @@ async function obStartScan() {
   err.textContent = "";
   const file = document.getElementById("ob-zip").files[0];
   if (!file) { err.textContent = t("ob.need_zip"); return; }
+  const zipErr = validateZipFile(file);
+  if (zipErr) { err.textContent = zipErr; return; }
   const btn = document.getElementById("ob-scan-btn");
   btn.disabled = true;
   const prog = document.getElementById("ob-scan-prog");
