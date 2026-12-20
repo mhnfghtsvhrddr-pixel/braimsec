@@ -110,6 +110,9 @@ import paddle_pay as paddlepay  # noqa: E402
 import invoices as invoicesmod  # noqa: E402
 import dodo_pay as dodopay  # noqa: E402
 import auth as authmod  # noqa: E402
+import team as teammod  # noqa: E402
+import dependency_monitor as depmon  # noqa: E402
+from secret_mask import mask_secrets  # noqa: E402
 
 # Reuse the scan engine prototype
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -186,6 +189,44 @@ MAX_ZIP_UNCOMPRESSED_BYTES = 500 * 1024 * 1024  # 500 MB total extracted
 MAX_ZIP_MEMBERS = 10_000
 MAX_ZIP_MEMBER_BYTES = 100 * 1024 * 1024  # 100 MB per member
 MAX_ZIP_COMPRESSION_RATIO = 100  # file_size / compress_size
+
+
+def upload_limits_payload() -> dict:
+    """Declared ZIP upload contract shown in UI/docs and enforced below."""
+    return {
+        "accepted_types": [".zip"],
+        "max_compressed_bytes": MAX_ZIP_BYTES,
+        "max_compressed_mb": MAX_ZIP_BYTES // (1024 * 1024),
+        "max_uncompressed_bytes": MAX_ZIP_UNCOMPRESSED_BYTES,
+        "max_uncompressed_mb": MAX_ZIP_UNCOMPRESSED_BYTES // (1024 * 1024),
+        "max_entries": MAX_ZIP_MEMBERS,
+        "max_member_bytes": MAX_ZIP_MEMBER_BYTES,
+        "max_member_mb": MAX_ZIP_MEMBER_BYTES // (1024 * 1024),
+        "max_compression_ratio": MAX_ZIP_COMPRESSION_RATIO,
+        "isolation": ("Uploaded code is extracted into a per-scan directory "
+                      "and scanned by the isolated runner; sources are "
+                      "deleted after the scan completes."),
+    }
+
+
+def ai_status_payload() -> dict:
+    """Honest AI-provider status; never exposes keys or endpoint secrets."""
+    client = make_llm_client()
+    configured = bool(getattr(client, "configured", False))
+    provider = "none"
+    if configured:
+        provider = ("groq" if client.__class__.__name__ == "GroqClient"
+                    else "openai-compatible")
+    return {
+        "configured": configured,
+        "provider": provider,
+        "fix_suggestions": configured,
+        "generic_guidance": True,
+        "rescan_available": True,
+        "note": ("AI fix generation is configured." if configured else
+                 "AI fix generation is not configured on this server; "
+                 "labelled generic guidance and rescan remain available."),
+    }
 # Sandbox for target_path: server-local scans may only read inside this root.
 # Prevents LFI (e.g. target_path=/etc). Override with BRAIMSEC_SCAN_ROOT.
 SCAN_ROOT = os.path.realpath(os.environ.get("BRAIMSEC_SCAN_ROOT", "/tmp/braimsec_scans"))
@@ -234,6 +275,7 @@ async def api_key_gate(request: Request, call_next):
                     "/api/webhooks/github", "/api/webhooks/gitlab",
                     "/api/auth/register", "/api/auth/login",
                     "/api/auth/forgot", "/api/auth/reset",
+                    "/api/team/invites/accept",
                     "/api/openapi.json",
                     "/api/health")
     path = request.url.path
@@ -505,6 +547,12 @@ def startup():
     seed_plans()
     ensure_owner_org()
     ensure_subscription(OWNER_ORG_ID)
+    teammod.init_team_tables()
+    _db = get_db()
+    try:
+        depmon.ensure_tables(_db)
+    finally:
+        _db.close()
     _recover_orphaned_scans()
 
 
@@ -4132,13 +4180,27 @@ def _fix_payload(row):
     except Exception:  # noqa: BLE001 - corrupted cache entry: treat as empty
         checks = {}
     return {
-        "explanation": row.get("fix_explanation"),
-        "diff": row.get("fix_diff"),
+        "explanation": mask_secrets(row.get("fix_explanation")),
+        "diff": mask_secrets(row.get("fix_diff")),
         "confidence": row.get("fix_confidence"),
-        "caveats": row.get("fix_caveats"),
+        "caveats": mask_secrets(row.get("fix_caveats")),
         "checks": checks,  # {applies, syntax_ok}: mechanical sanity only
         "generated_at": row.get("fix_generated_at"),
     }
+
+
+@app.get("/api/upload-limits")
+def upload_limits(request: Request):
+    """Declared ZIP limits (viewer+); same values the server enforces."""
+    require_role(request, "viewer")
+    return upload_limits_payload()
+
+
+@app.get("/api/ai/status")
+def ai_status(request: Request):
+    """AI fix-provider status (viewer+), without any secret material."""
+    require_role(request, "viewer")
+    return ai_status_payload()
 
 
 @app.post("/api/findings/{finding_id}/fix-suggestion")
@@ -4202,6 +4264,11 @@ def fix_suggestion(request: Request, finding_id: int):
     gen["fix_explanation"] = sanitize_text(gen.get("fix_explanation", ""),
                                            2000)
     gen["fix_caveats"] = sanitize_text(gen.get("fix_caveats", ""), 2000)
+    # Never store a full secret value quoted by the model (anchoring
+    # above already used the raw output; masking is storage-only).
+    gen["fix_explanation"] = mask_secrets(gen["fix_explanation"])
+    gen["fix_caveats"] = mask_secrets(gen["fix_caveats"])
+    checks["diff"] = mask_secrets(checks.get("diff"))
     generated_at = now()
     db.execute(
         """UPDATE findings SET fix_diff=?, fix_explanation=?, fix_confidence=?,
@@ -4435,6 +4502,186 @@ def list_team(request: Request):
         return [dict(r) for r in rows]
     finally:
         db.close()
+
+
+def _team_http(e):
+    """Map team.py domain errors to HTTP status codes."""
+    if isinstance(e, teammod.TeamPermissionError):
+        return HTTPException(403, str(e))
+    if isinstance(e, teammod.TeamNotFoundError):
+        return HTTPException(404, str(e) or "Not found")
+    if isinstance(e, teammod.TeamConflictError):
+        return HTTPException(409, str(e))
+    return HTTPException(400, str(e))
+
+
+async def _json_body(request: Request) -> dict:
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(400, "Invalid JSON body")
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Invalid JSON body")
+    return body
+
+
+@app.get("/api/team/members")
+@limiter.limit("60/minute")
+def team_members(request: Request):
+    """Human team members of the caller's org (viewer+, org scope)."""
+    require_role(request, "viewer")
+    require_org_scope(request)
+    return {"members": teammod.list_members(request.state.org_id),
+            "invites": teammod.list_invites(request.state.org_id)}
+
+
+@app.post("/api/team/invites")
+@limiter.limit("30/minute")
+async def team_create_invite(request: Request):
+    """Create a one-time team invite link (admin+; owner for admin role).
+
+    No email is sent: the raw token is returned once and the inviter
+    shares the link themselves. Body: {email, role}.
+    """
+    require_role(request, "admin")
+    require_org_scope(request)
+    body = await _json_body(request)
+    actor = getattr(request.state, "user_id", None) or \
+        getattr(request.state, "actor", "")
+    try:
+        invite = teammod.create_invite(
+            request.state.org_id, str(body.get("email", "")),
+            str(body.get("role", "member")), actor,
+            actor_role=getattr(request.state, "role", "viewer"))
+    except teammod.TeamError as e:
+        raise _team_http(e)
+    token = invite.pop("token")
+    _audit(request, "team.invite_created", "team_invite", invite["id"],
+           {"email": invite["email"], "role": invite["role"]})
+    return {"invite": invite, "token": token,
+            "invite_path": "/#invite=" + token,
+            "note": "Share this link yourself — no email is sent. "
+                    "It works once and expires in 7 days."}
+
+
+@app.delete("/api/team/invites/{invite_id}")
+@limiter.limit("30/minute")
+def team_revoke_invite(request: Request, invite_id: str):
+    """Revoke a pending team invite (admin+)."""
+    require_role(request, "admin")
+    require_org_scope(request)
+    try:
+        invite = teammod.revoke_invite(
+            request.state.org_id, invite_id,
+            actor_role=getattr(request.state, "role", "viewer"),
+            actor_user_id=getattr(request.state, "user_id", None))
+    except teammod.TeamError as e:
+        raise _team_http(e)
+    _audit(request, "team.invite_revoked", "team_invite", invite_id, {})
+    return {"invite": invite}
+
+
+@app.patch("/api/team/members/{user_id}")
+@limiter.limit("30/minute")
+async def team_update_member(request: Request, user_id: str):
+    """Change a member's role (admin+; owner-only rules in team.py).
+
+    Roles: viewer = view results, member = scan + triage,
+    admin = team/keys, owner = billing + everything.
+    """
+    require_role(request, "admin")
+    require_org_scope(request)
+    body = await _json_body(request)
+    try:
+        member = teammod.update_member_role(
+            request.state.org_id, user_id, str(body.get("role", "")),
+            actor_role=getattr(request.state, "role", "viewer"),
+            actor_user_id=getattr(request.state, "user_id", None))
+    except teammod.TeamError as e:
+        raise _team_http(e)
+    _audit(request, "team.member_role_changed", "team_member", user_id,
+           {"role": member["role"]})
+    return {"member": member}
+
+
+@app.delete("/api/team/members/{user_id}")
+@limiter.limit("30/minute")
+def team_remove_member(request: Request, user_id: str):
+    """Remove a member and revoke their sessions (admin+)."""
+    require_role(request, "admin")
+    require_org_scope(request)
+    try:
+        removed = teammod.remove_member(
+            request.state.org_id, user_id,
+            actor_role=getattr(request.state, "role", "viewer"),
+            actor_user_id=getattr(request.state, "user_id", None))
+    except teammod.TeamError as e:
+        raise _team_http(e)
+    _audit(request, "team.member_removed", "team_member", user_id, {})
+    return {"removed": removed}
+
+
+@app.post("/api/team/invites/accept")
+@limiter.limit("10/minute")
+async def team_accept_invite(request: Request):
+    """Accept a one-time invite link and create the member account.
+
+    Public (the invitee has no credential yet); the single-use token
+    is the credential. Body: {token, email, password}. Returns a
+    session token shown once.
+    """
+    body = await _json_body(request)
+    try:
+        result = teammod.accept_invite(
+            str(body.get("token", "")), str(body.get("email", "")),
+            body.get("password", ""))
+    except teammod.TeamError as e:
+        raise _team_http(e)
+    try:
+        log_event(result["user"]["org_id"], result["user"]["email"],
+                  "team.invite_accepted", "team_invite",
+                  str(result.get("invite_id", "")),
+                  {"role": result["user"].get("role", "")},
+                  request.client.host if request.client else "")
+    except Exception:  # noqa: BLE001 - account exists; audit best-effort here
+        pass
+    return {"user": result["user"],
+            "session_token": result["session_token"],
+            "token_note": "Save this session token now — it is shown "
+                          "only once. Send it as the X-API-Key header."}
+
+
+@app.get("/api/dependency-alerts")
+@limiter.limit("60/minute")
+def dependency_alerts(request: Request):
+    """Dependency monitoring: snapshots + OSV alerts (viewer+).
+
+    Pins captured at scan time are re-checked against OSV daily, so a
+    vulnerability disclosed after the scan — with no code change —
+    appears here. Project-scoped keys see only their project.
+    """
+    require_role(request, "viewer")
+    pid = getattr(request.state, "project_id", None)
+    return depmon.list_monitoring(request.state.org_id, pid)
+
+
+@app.post("/api/dependency-alerts/{alert_id}/ack")
+@limiter.limit("60/minute")
+def dependency_alert_ack(request: Request, alert_id: int):
+    """Acknowledge one dependency alert (member+). Idempotent."""
+    require_role(request, "member")
+    pid = getattr(request.state, "project_id", None)
+    if pid:
+        visible = depmon.list_monitoring(request.state.org_id, pid)
+        if alert_id not in {a["id"] for a in visible["alerts"]}:
+            raise HTTPException(404, "Dependency alert not found")
+    alert = depmon.acknowledge_alert(request.state.org_id, alert_id)
+    if not alert:
+        raise HTTPException(404, "Dependency alert not found")
+    _audit(request, "dependency.alert_acknowledged", "dependency_alert",
+           alert_id, {"package": alert.get("name"),
+                      "vuln_id": alert.get("vuln_id")})
+    return {"alert": alert}
 
 
 @app.get("/api/findings/{finding_id}/triage")
@@ -6186,7 +6433,7 @@ href="https://wa.me/96176084582?text=%D8%A3%D9%87%D9%84%D8%A7%D9%8B%20BraimSec%D
 <script>
 const STR={
 en:{sub:"Paste a public GitHub or GitLab repository URL and get a security scan summary in a few minutes. No signup, no card.",
-scan:"Scan",limits:'Trial limits: <span class="num">3</span> scans per network per day. The full report with fix suggestions needs a <a href="/">free account</a>.',
+scan:"Scan",limits:'Trial limits: <span class="num">3</span> scans per network per day. ZIP upload needs a <a href="/">free account</a>: .zip only, up to <span class="num">50</span> MB compressed / <span class="num">500</span> MB extracted, <span class="num">10,000</span> entries max; code is scanned in isolation and deleted afterwards.',
 starting:"Starting scan…",complete:"✅ Scan complete",findings:"findings in",
 failed:"The scan could not complete. Your input is saved below — you can retry without retyping.",
 scanning:"⏳ Scanning",cantake:"(this can take a few minutes)",
@@ -6211,14 +6458,14 @@ terms:"<b>Trial terms, exactly:</b> without an account — <span class='num'>3</
 wa_msg:"Questions? Message us on WhatsApp — a human replies, starting with: «أهلاً فيك بمنصة BraimSec 👋 كيف فينا نساعدك؟» (no automatic messages are sent to you).",
 wa_b:"💬 WhatsApp us",wa_loading:"Opening WhatsApp…",
 faq_t:"Common questions",fq1:"What happens to my code?",fa1:"We shallow-clone the repo, run the scan, then delete everything. Your code is never stored or used for anything else.",
-fq2:"What are the trial limits?",fa2:"3 scans per network per day. Each scan shows severity counts and the top 5 findings.",
+fq2:"What are the trial limits?",fa2:"3 scans per network per day. Each scan shows severity counts and the top 5 findings. ZIP upload is available with a free account: .zip only, 50 MB compressed, 500 MB extracted, 10,000 entries, 100 MB per file; oversized or unsafe archives are rejected and sources are deleted after scanning.",
 fq3:"How long does a scan take?",fa3:"Usually a few minutes depending on repo size. You can watch the progress live on this page, or save your draft and come back.",
 fq4:"What do I get with a free account?",fa4:"The full findings list (up to 100), AI fix suggestions for each issue, and a PDF report — every account starts with a 7-day full-feature Pro trial, no card.",
 fq5:"How do I cancel instantly?",fa5:"No card is taken for the trial, so there is nothing to charge. With an account: open the dashboard, Billing tab, press «Cancel subscription» — it takes effect immediately, access continues until the trial/period end, then free quotas apply and your data is kept.",
 fq6:"How do I delete my account and data?",fa6:"In the dashboard Billing tab press «Delete account & data» and confirm by typing DELETE. Your account, keys, scans and findings are removed from the live database at once; encrypted backups rotate out within 7 daily copies. This cannot be undone.",
 toggle:"عربي"},
 ar:{sub:"الصق رابط مستودع عام على GitHub أو GitLab واحصل على ملخص فحص أمني خلال دقائق. بلا تسجيل، بلا بطاقة.",
-scan:"افحص",limits:'حدود التجربة: <span class="num">3</span> فحوصات لكل شبكة يومياً. التقرير الكامل مع اقتراحات الإصلاح يتطلب <a href="/">حساباً مجانياً</a>.',
+scan:"افحص",limits:'حدود التجربة: <span class="num">3</span> فحوصات لكل شبكة يومياً. رفع ZIP يحتاج <a href="/">حساباً مجانياً</a>: ملف .zip فقط، حتى <span class="num">50</span> MB مضغوطاً / <span class="num">500</span> MB بعد الفك، و<span class="num">10,000</span> ملف كحد أقصى؛ يُفحص الكود بعزل ثم يُحذف.',
 starting:"جارٍ بدء الفحص…",complete:"✅ اكتمل الفحص",findings:"نتيجة في",
 failed:"ما قدر الفحص يكتمل. إدخالك محفوظ تحت — فيك تعيد المحاولة بلا ما تكتب من جديد.",
 scanning:"⏳ جارٍ فحص",cantake:"(قد يستغرق بضع دقائق)",
@@ -6243,7 +6490,7 @@ terms:"<b>شروط التجربة بدقة:</b> بلا حساب — <span class=
 wa_msg:"عندك سؤال؟ راسلنا واتساب — بيرد عليك إنسان، وبيبدأ بـ: «أهلاً فيك بمنصة BraimSec 👋 كيف فينا نساعدك؟» (ما منبعتلك رسائل تلقائية).",
 wa_b:"💬 راسلنا واتساب",wa_loading:"عم نفتح واتساب…",
 faq_t:"أسئلة شائعة",fq1:"شو بيصير بالكود تبعي؟",fa1:"مننسخ المستودع نسخة سطحية، منشغّل الفحص، ثم منحذف كل شي. كودك لا يُخزَّن أبداً ولا يُستخدم لأي شي ثانٍ.",
-fq2:"شو حدود التجربة؟",fa2:"3 فحوصات لكل شبكة يومياً. كل فحص بيعرض عدد النتائج حسب الخطورة وأهم 5 نتائج.",
+fq2:"شو حدود التجربة؟",fa2:"3 فحوصات لكل شبكة يومياً. كل فحص بيعرض عدد النتائج حسب الخطورة وأهم 5 نتائج. رفع ZIP متاح مع حساب مجاني: .zip فقط، 50 MB مضغوطاً، 500 MB بعد الفك، 10,000 ملف، و100 MB للملف الواحد؛ الأرشيفات الأكبر أو غير الآمنة تُرفض والمصادر تُحذف بعد الفحص.",
 fq3:"قديش بياخد الفحص؟",fa3:"عادة بضع دقائق حسب حجم المستودع. فيك تتابع التقدم مباشرة بهالصفحة، أو تحفظ مسودتك وترجع.",
 fq4:"شو بحصل مع حساب مجاني؟",fa4:"قائمة النتائج الكاملة (حتى 100)، اقتراحات إصلاح بالذكاء الاصطناعي لكل ثغرة، وتقرير PDF — كل حساب بيبدأ بتجربة Pro كاملة 7 أيام، بلا بطاقة.",
 fq5:"كيف بلغي فوراً؟",fa5:"ما مناخد بطاقة بالتجربة، فما في شي ينخصم. مع حساب: افتح اللوحة، تبويب الاشتراك، اضغط «إلغاء الاشتراك فوراً» — بيتنفذ مباشرة، وبيبقى الوصول لنهاية التجربة/الفترة، بعدين حدود الخطة المجانية وبياناتك بتبقى.",
