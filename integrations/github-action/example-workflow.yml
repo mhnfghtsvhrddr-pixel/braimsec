@@ -1,0 +1,50 @@
+# Example: BraimSec API scan (full-repo scan via api.braimsec.world).
+#
+# This is NOT the PR review bot (braimsec.yml), which reviews only the
+# PR diff locally and comments inline. This example uploads the whole
+# repository to the BraimSec API and gates the job on the result.
+#
+# Copy this file to .github/workflows/braimsec-api-scan.yml in your
+# repository, then:
+#   1. Add a repository secret named BRAIMSEC_API_KEY
+#      (Settings -> Secrets and variables -> Actions).
+#   2. Replace the placeholder `uses:` ref below. The action is not
+#      published to the GitHub Marketplace yet, so the owner/repo/ref
+#      here is a placeholder until the project owner publishes it.
+name: BraimSec API Scan
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+  security-events: write  # only needed for the optional upload-sarif step
+
+jobs:
+  braimsec-api-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: BraimSec API scan
+        id: braimsec
+        # Placeholder ref — not on the Marketplace yet (see header).
+        uses: owner/repo/integrations/github-action@v1
+        with:
+          api-key: ${{ secrets.BRAIMSEC_API_KEY }}
+          # api-url: https://api.braimsec.world   # default
+          # fail-on: "error,warning"              # default gate
+          # sarif-file: braimsec.sarif            # default
+          # timeout-seconds: "900"                # default
+
+      # Optional: surface findings in GitHub code scanning.
+      # Runs even when the gate above failed the job, and never fails
+      # the workflow itself (e.g. on repos without code scanning).
+      - name: Upload SARIF to GitHub code scanning
+        if: always()
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: braimsec.sarif
+          category: braimsec
