@@ -45,12 +45,12 @@ PAY_CURRENCY = os.environ.get("NOWPAYMENTS_PAY_CURRENCY", "usdtbsc")
 
 # (public tier, billing cycle) -> (USD price, internal plan_id). DRAFT.
 CRYPTO_CATALOG = {
-    ("starter", "monthly"): (10, "pro"),
-    ("starter", "annual"): (100, "pro"),
+    ("starter", "monthly"): (10, "starter"),
+    ("starter", "annual"): (100, "starter"),
     ("pro", "monthly"): (40, "pro"),
     ("pro", "annual"): (400, "pro"),
-    ("advanced", "monthly"): (120, "team"),
-    ("advanced", "annual"): (1200, "team"),
+    ("advanced", "monthly"): (120, "advanced"),
+    ("advanced", "annual"): (1200, "advanced"),
 }
 
 FULFILL_STATUSES = ("finished", "confirmed")
