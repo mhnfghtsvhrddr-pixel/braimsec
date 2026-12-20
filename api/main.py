@@ -16,6 +16,7 @@ import io
 import json
 import logging
 import secrets
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -119,6 +120,7 @@ from scan_badge import build_badge_svg  # noqa: E402
 import certificates as certmod  # noqa: E402
 import analytics as analyticsmod  # noqa: E402
 import dashboard_auth as dashauthmod  # noqa: E402
+import finding_detail as findingdetail  # noqa: E402
 from builder import ReportError, build_report, compliance_map, lookup_compliance  # noqa: E402
 from pdf import render_pdf  # noqa: E402
 from executive import build_executive_report  # noqa: E402
@@ -1142,6 +1144,7 @@ def security_overview(request: Request, trend_limit: int = 12):
 
     out_projects = []
     totals = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+    open_by_severity = {"critical": 0, "high": 0, "medium": 0, "low": 0}
     agg = {"new": 0, "fixed": 0, "persisting": 0, "compared": 0}
     triage_totals = {st: 0 for st in TRIAGE_STATUSES}
     for g in groups.values():
@@ -1160,6 +1163,9 @@ def security_overview(request: Request, trend_limit: int = 12):
                 if st in triage:
                     triage[st] += 1
                     triage_totals[st] += 1
+                if st in ("open", "in_progress"):
+                    open_by_severity[findingdetail.fold_severity(
+                        f.get("severity"))] += 1
             if not rows:
                 fix_state = "clean"
             if previous is not None:
@@ -1208,15 +1214,29 @@ def security_overview(request: Request, trend_limit: int = 12):
                 (p["project_name"] or p["target_name"] or ""))
     out_projects.sort(key=_risk)
 
+    total_findings = sum(totals.values())
     return {
         "generated_at": now(),
         "summary": {
             "projects": len(out_projects),
+            "targets": sum(1 for g in groups.values()
+                           if g["target_name"]),
             "scans_total": len(scans),
             "scans_done": len(done_scans),
+            "scans_running": sum(1 for s in scans
+                                 if s["status"] == "running"),
+            "scans_waiting": sum(1 for s in scans
+                                 if s["status"] == "queued"),
+            "scans_failed": sum(1 for s in scans
+                                if s["status"] == "failed"),
             "latest_scan_at": scans[0]["created_at"] if scans else None,
-            "open_findings": sum(totals.values()),
+            "open_findings": total_findings,
             "by_severity": totals,
+            "severity_percent": {
+                sev: (round(100.0 * n / total_findings, 2)
+                      if total_findings else 0.0)
+                for sev, n in totals.items()},
+            "open_by_severity": open_by_severity,
             "changes": {
                 "new": agg["new"], "fixed": agg["fixed"],
                 "persisting": agg["persisting"],
@@ -1228,6 +1248,273 @@ def security_overview(request: Request, trend_limit: int = 12):
         "trend": [_scan_view(s) for s in trend_scans],
         "recent_scans": [_scan_view(s) for s in recent_scans],
     }
+
+
+@app.get("/api/security/findings")
+@limiter.limit("60/minute")
+def security_findings(request: Request, scan_id: str | None = None,
+                      severity: str | None = None,
+                      triage_status: str | None = None):
+    """Enriched findings for the rich security report.
+
+    Without ``scan_id``: the findings of the latest completed scan of
+    every (project, target) group in the caller's scope — exactly the
+    grouping GET /api/security/overview counts, so the summary here
+    reconciles with the overview totals. With ``scan_id``: that scan
+    only (404 when not visible to the caller), whatever its status.
+
+    ``severity`` filters on the folded severity
+    (critical|high|medium|low); ``triage_status`` on the real triage
+    state. The summary always describes the full selected set (before
+    filters) so dashboard counters stay stable while filtering;
+    ``summary.filtered_total`` is the size of the returned list.
+    "Open" means triage open or in_progress. Each finding is enriched
+    by finding_detail.enrich_finding (cause / safe-verification
+    reproduction / fix, each labeled with its source). Viewers may
+    read; project-scoped keys see only their project.
+    """
+    if severity is not None and severity not in \
+            findingdetail.SEVERITIES_FOLDED:
+        raise HTTPException(
+            400, "severity: one of "
+                 f"{findingdetail.SEVERITIES_FOLDED}")
+    if triage_status is not None and triage_status not in TRIAGE_STATUSES:
+        raise HTTPException(400, f"triage_status: one of {TRIAGE_STATUSES}")
+    db = get_db()
+    pred, params = _scan_scope(request, "s")
+    if scan_id:
+        row = db.execute(
+            f"SELECT s.id FROM scans s WHERE s.id=? AND {pred}",
+            (scan_id, *params)).fetchone()
+        if row is None:
+            db.close()
+            raise HTTPException(404, "Scan not found")
+        scan_ids = [scan_id]
+    else:
+        scans = db.execute(
+            "SELECT s.id, s.project_id, s.target_name, s.status"
+            f" FROM scans s WHERE {pred}"
+            " ORDER BY s.created_at DESC, s.id DESC", params).fetchall()
+        scan_ids = []
+        seen_groups = set()
+        for s in scans:  # newest first: first done per group wins
+            key = (s["project_id"] or "", s["target_name"] or "")
+            if s["status"] == "done" and key not in seen_groups:
+                seen_groups.add(key)
+                scan_ids.append(s["id"])
+    rows = []
+    if scan_ids:
+        marks = ",".join("?" * len(scan_ids))
+        rows = [dict(r) for r in db.execute(
+            "SELECT f.id, f.scan_id, f.tool, f.rule_id, f.severity,"
+            " f.message, f.file, f.line, f.col, f.ai_verdict,"
+            " f.ai_confidence, f.ai_explanation, f.ai_fix, f.fix_diff,"
+            " f.fix_explanation, f.fix_confidence, f.fix_caveats,"
+            " f.fix_checks, f.fix_generated_at,"
+            " COALESCE(t.status,'open') AS triage_status,"
+            " t.assigned_to AS triage_assignee,"
+            " t.note AS triage_note,"
+            " s.target_name, s.project_id"
+            " FROM findings f JOIN scans s ON s.id=f.scan_id"
+            " LEFT JOIN finding_triage t ON t.finding_id=f.id"
+            f" WHERE f.scan_id IN ({marks})",
+            scan_ids).fetchall()]
+    db.close()
+
+    by_severity = {sev: 0 for sev in findingdetail.SEVERITIES_FOLDED}
+    open_by_severity = {sev: 0 for sev in findingdetail.SEVERITIES_FOLDED}
+    by_triage = {st: 0 for st in TRIAGE_STATUSES}
+    enriched = []
+    for r in rows:
+        f = findingdetail.enrich_finding(r)
+        by_severity[f["severity_folded"]] += 1
+        st = f.get("triage_status") or "open"
+        if st in by_triage:
+            by_triage[st] += 1
+        if st in ("open", "in_progress"):
+            open_by_severity[f["severity_folded"]] += 1
+        enriched.append(f)
+
+    filtered = [f for f in enriched
+                if (severity is None
+                    or f["severity_folded"] == severity)
+                and (triage_status is None
+                     or (f.get("triage_status") or "open")
+                     == triage_status)]
+    rank = {sev: i for i, sev in
+            enumerate(findingdetail.SEVERITIES_FOLDED)}
+    filtered.sort(key=lambda f: (
+        rank[f["severity_folded"]],
+        f.get("file") or "",
+        f.get("line") if f.get("line") is not None else 1 << 30,
+        f.get("id") or 0))
+    return {
+        "generated_at": now(),
+        "scan_ids": scan_ids,
+        "summary": {
+            "total": len(enriched),
+            "filtered_total": len(filtered),
+            "by_severity": by_severity,
+            "by_triage": by_triage,
+            "open_by_severity": open_by_severity,
+        },
+        "findings": filtered,
+    }
+
+
+def _rescan_vcs_clone(scan_id: str, repo_url: str, branch: str,
+                      dest: str, workdir: str,
+                      baseline_scan_id: str | None):
+    """Background half of a VCS rescan: clone branch head, then scan.
+
+    Runs after the response (BackgroundTasks) or inline in tests. The
+    placeholder scan row already exists as queued; any failure marks
+    it failed with the error instead of leaving it queued forever.
+    ``clone_repo(url, branch, branch, dest)`` clones the branch and
+    checks out its head (verified: fetch/checkout of the branch name
+    resolves to the branch tip and returns the real HEAD sha), unlike
+    clone_public_repo which only ever clones the default branch.
+    """
+    from vcs import clone_repo  # noqa: E402
+    try:
+        sha = clone_repo(repo_url, branch, branch, dest)
+        db = get_db()
+        try:
+            row = db.execute("SELECT status FROM scans WHERE id=?",
+                             (scan_id,)).fetchone()
+            if row is None or row["status"] != "queued":
+                # Cancelled/deleted while cloning: do not resurrect.
+                shutil.rmtree(workdir, ignore_errors=True)
+                return
+            db.execute(
+                "UPDATE scans SET target_dir=?, commit_sha=? WHERE id=?",
+                (dest, sha, scan_id))
+            db.commit()
+        finally:
+            db.close()
+        # cleanup_dir=workdir: sources are deleted after the scan
+        # (zero-retention); the next rescan clones again.
+        enqueue_scan(scan_id, dest, workdir, None, baseline_scan_id)
+    except Exception as e:  # noqa: BLE001 - recorded on the scan row
+        shutil.rmtree(workdir, ignore_errors=True)
+        db = get_db()
+        try:
+            db.execute(
+                "UPDATE scans SET status='failed', finished_at=?,"
+                " error=? WHERE id=? AND status='queued'",
+                (now(), f"rescan clone failed: {e}"[:500], scan_id))
+            db.commit()
+        finally:
+            db.close()
+
+
+@app.post("/api/scans/{scan_id}/rescan")
+@limiter.limit("60/minute")
+def rescan_scan(request: Request, scan_id: str,
+                background_tasks: BackgroundTasks):
+    """Re-scan the same target as an existing scan.
+
+    Member role required. The source scan must be visible in the
+    caller's scope (404 otherwise). A queued/running scan for the
+    same org+project+target already in flight is a 409 naming the
+    existing scan (the source itself does not count). Resolution
+    order: (a) the source target_dir still exists on disk — scan it
+    again under the same target_name/project, baseline = source when
+    it completed; (b) the source came from a still-enabled VCS repo
+    of the same org — queue a placeholder scan (quota consumed) and
+    clone the branch head in the background, keeping the source
+    target_name so diff grouping stays one group; (c) otherwise an
+    honest 409: the sources were deleted after the scan
+    (zero-retention) and the code must be re-uploaded or the repo
+    reconnected. Consumes one scan of quota like a normal scan.
+    """
+    require_role(request, "member")
+    org_id = request.state.org_id
+    db = get_db()
+    pred, params = _scan_scope(request, "s")
+    src = db.execute(
+        f"SELECT s.* FROM scans s WHERE s.id=? AND {pred}",
+        (scan_id, *params)).fetchone()
+    if src is None:
+        db.close()
+        raise HTTPException(404, "Scan not found")
+    src = dict(src)
+    existing = db.execute(
+        "SELECT id FROM scans WHERE org_id=? AND project_id IS ?"
+        " AND target_name=? AND status IN ('queued','running')"
+        " AND id<>? ORDER BY created_at DESC, id DESC LIMIT 1",
+        (org_id, src["project_id"], src["target_name"],
+         scan_id)).fetchone()
+    repo = None
+    if src.get("vcs_repo_id"):
+        repo = db.execute(
+            "SELECT * FROM vcs_repos WHERE id=? AND org_id=?",
+            (src["vcs_repo_id"], org_id)).fetchone()
+        repo = dict(repo) if repo else None
+    db.close()
+    if existing is not None:
+        return JSONResponse(
+            {"detail": "A scan for this target is already queued or "
+                       "running; wait for it to finish before "
+                       "rescanning.",
+             "code": "rescan_in_progress",
+             "existing_scan_id": existing["id"]},
+            status_code=409)
+    baseline = scan_id if src["status"] == "done" else None
+
+    target_dir = src.get("target_dir")
+    if target_dir and os.path.isdir(target_dir):
+        result = _new_scan(
+            org_id, src["target_name"], target_dir, None,
+            background_tasks, baseline_scan_id=baseline,
+            project_id=src["project_id"],
+            vcs_repo_id=src.get("vcs_repo_id"))
+        _audit(request, "scan.rescan", "scan", result["scan_id"],
+               {"rescan_of": scan_id, "via": "target_dir"})
+        return {"scan_id": result["scan_id"], "status": "queued",
+                "rescan_of": scan_id}
+
+    if repo is not None and repo.get("enabled"):
+        if not consume_scan(org_id):
+            allowed, used, quota = quota_status(org_id)
+            raise HTTPException(
+                402,
+                f"Monthly scan quota exceeded ({used}/{quota} used). "
+                "Upgrade your plan to continue scanning.")
+        new_id = uuid.uuid4().hex[:12]
+        workdir = os.path.join(SCAN_ROOT, "vcs-rescan", new_id)
+        dest = os.path.join(workdir, "src")
+        db = get_db()
+        try:
+            db.execute(
+                "INSERT INTO scans (id, org_id, target_name, status,"
+                " created_at, project_id, vcs_repo_id)"
+                " VALUES (?,?,?,?,?,?,?)",
+                (new_id, org_id, src["target_name"], "queued", now(),
+                 src["project_id"], repo["id"]))
+            db.commit()
+        finally:
+            db.close()
+        background_tasks.add_task(
+            _rescan_vcs_clone, new_id, repo["repo_url"],
+            repo.get("branch") or "main", dest, workdir, baseline)
+        _audit(request, "scan.rescan", "scan", new_id,
+               {"rescan_of": scan_id, "via": "vcs",
+                "vcs_repo_id": repo["id"]})
+        return {"scan_id": new_id, "status": "queued",
+                "rescan_of": scan_id}
+
+    detail = ("Scan sources are no longer available (deleted after "
+              "the scan — zero-retention); re-upload the code or "
+              "reconnect the repository to rescan.")
+    if repo is not None and not repo.get("enabled"):
+        detail = ("Scan sources are no longer available (deleted "
+                  "after the scan — zero-retention) and the linked "
+                  "repository is disabled; re-enable or reconnect it, "
+                  "or re-upload the code to rescan.")
+    return JSONResponse(
+        {"detail": detail, "code": "sources_unavailable"},
+        status_code=409)
 
 
 @app.post("/api/scans/{scan_id}/ai-review")
