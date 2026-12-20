@@ -16,10 +16,12 @@ Supported providers: GitHub and GitLab. Flow:
 
 ``pull_request`` events for PRs targeting the watched branch are ingested the
 same way (the head commit is scanned, possibly from a fork) and the result
-is posted as a comment on the PR thread — see ``github_pr.py``. Posting
-requires a GitHub PAT registered on the repo (``github_token``, write-only,
-stored encrypted in ``github_token_enc``); the token is used solely for
-commenting, never for cloning.
+is posted as a comment on the PR thread — see ``github_pr.py``. GitLab
+``merge_request`` events are the mirror image (see ``gitlab_mr.py``).
+Posting requires a token registered on the repo (``github_token`` /
+``gitlab_token``, write-only, stored encrypted) or an OAuth account
+connection (``vcs_oauth.py``); the token is used solely for commenting and
+webhook management, never for cloning.
 
 Security notes
 --------------
@@ -192,6 +194,22 @@ def validate_github_token(token) -> str:
     return t
 
 
+# GitLab tokens accepted for MR comments: personal/project access tokens
+# (glpat-...) or OAuth access tokens (shape varies). Write-only at the API
+# layer, used solely for the Notes API — never for cloning.
+_GITLAB_TOKEN_RE = re.compile(r"^[A-Za-z0-9_\-]{20,300}$")
+
+
+def validate_gitlab_token(token) -> str:
+    """Validate a GitLab token for MR comments; returns it stripped."""
+    if not isinstance(token, str) or not token.strip():
+        raise ValueError("gitlab_token: must be a non-empty GitLab token")
+    t = token.strip()
+    if not _GITLAB_TOKEN_RE.match(t):
+        raise ValueError("gitlab_token: unexpected token shape")
+    return t
+
+
 def verify_github_signature(raw_body: bytes, signature_header: str | None,
                             secret: str) -> bool:
     """Verify ``X-Hub-Signature-256: sha256=<hex>`` (constant-time)."""
@@ -285,7 +303,15 @@ def _parse_github_pull_request(payload: dict) -> dict | None:
 
 
 def parse_gitlab_push(payload: dict, event_header: str | None) -> dict | None:
-    """Same contract as :func:`parse_github_push` for GitLab."""
+    """Same contract as :func:`parse_github_push` for GitLab.
+
+    Merge Request Hooks normalize to the same ``pull_request`` dict shape
+    GitHub produces (``pr_number`` carries the MR iid), so the receiver,
+    ingest and dedup paths are shared.
+    """
+    if (event_header == "Merge Request Hook"
+            or payload.get("object_kind") == "merge_request"):
+        return _parse_gitlab_merge_request(payload)
     if event_header != "Push Hook" or payload.get("object_kind") != "push":
         return None
     ref = payload.get("ref") or ""
@@ -304,6 +330,37 @@ def parse_gitlab_push(payload: dict, event_header: str | None) -> dict | None:
         "clone_url": project.get("git_http_url") or "",
         "branch": branch,
         "sha": after,
+    }
+
+
+def _parse_gitlab_merge_request(payload: dict) -> dict | None:
+    """Normalize a GitLab ``merge_request`` webhook event.
+
+    Only actions that change the MR head (open/reopen/update) produce a
+    scan; close/merge/approve/... return None (ignorable noise), mirroring
+    the GitHub pull_request actions.
+    """
+    attrs = payload.get("object_attributes") or {}
+    if attrs.get("action") not in ("open", "reopen", "update"):
+        return None
+    project = payload.get("project") or {}
+    source = attrs.get("source") or {}
+    iid = attrs.get("iid")
+    if not iid:
+        return {"type": "ignore", "reason": "missing MR iid"}
+    head_sha = (attrs.get("last_commit") or {}).get("id") or ""
+    if not head_sha or len(head_sha) != 40:
+        return {"type": "ignore", "reason": "missing head sha"}
+    return {
+        "type": "pull_request",
+        "full_name": project.get("path_with_namespace") or "",
+        "clone_url": project.get("git_http_url") or "",
+        "pr_number": iid,
+        "head_sha": head_sha,
+        "head_ref": attrs.get("source_branch") or "",
+        "head_clone_url": (source.get("git_http_url")
+                           or project.get("git_http_url") or ""),
+        "base_ref": attrs.get("target_branch") or "",
     }
 
 
