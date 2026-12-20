@@ -8,7 +8,7 @@ hot table — the run itself is logged as ``audit_log.archived``, so the
 trail never loses track of its own pruning.
 
 What gets logged (v1 — the CISO surface):
-- scan.created / scan.completed / scan.failed
+- scan.created / scan.completed / scan.failed / scan.rescan
 - ai_review.requested / fix_suggestion.requested / patch_verify.requested
 - finding.triaged / finding.triaged_bulk
 - api_key.created / api_key.revoked
@@ -34,6 +34,7 @@ ACTIONS = frozenset({
     "scan.created",
     "scan.completed",
     "scan.failed",
+    "scan.rescan",
     "ai_review.requested",
     "fix_suggestion.requested",
     "patch_verify.requested",
