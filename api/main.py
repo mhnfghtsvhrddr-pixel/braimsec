@@ -118,6 +118,7 @@ from sarif import SarifError, build_sarif, validate_sarif  # noqa: E402
 from scan_badge import build_badge_svg  # noqa: E402
 import certificates as certmod  # noqa: E402
 import analytics as analyticsmod  # noqa: E402
+import dashboard_auth as dashauthmod  # noqa: E402
 from builder import ReportError, build_report, compliance_map, lookup_compliance  # noqa: E402
 from pdf import render_pdf  # noqa: E402
 from executive import build_executive_report  # noqa: E402
@@ -260,6 +261,28 @@ async def api_key_gate(request: Request, call_next):
     # handlers enforce the one-time token / password + rate limits.
     is_analytics_auth = (request.method == "POST" and path in
                          ("/api/analytics/login", "/api/analytics/setup"))
+    # Main-dashboard password login/setup/logout likewise (separate
+    # password, api/dashboard_auth.py). Logout only revokes the
+    # caller's own session token.
+    is_dashboard_auth = (request.method == "POST" and path in
+                         ("/api/dashboard/login", "/api/dashboard/setup",
+                          "/api/dashboard/logout"))
+    # A valid main-dashboard session is READ-ONLY for the owner org:
+    # GET on the explicit allow-list in dashboard_auth.read_allowed
+    # (security overview + dashboard reads). Every write still needs
+    # a real API key below — a session alone gets 401 there.
+    if (dashauthmod.read_allowed(request.method, path)
+            and dashauthmod.verify_session(
+                request.headers.get("x-dashboard-session", ""))):
+        request.state.org_id = OWNER_ORG_ID
+        request.state.plan = "team"
+        request.state.actor = "dashboard"
+        request.state.role = "viewer"
+        request.state.key_id = None
+        request.state.user_id = None
+        request.state.user_email = None
+        request.state.project_id = None
+        return await call_next(request)
     # A valid dashboard session may read the summary without any API key.
     if (path == "/api/analytics/summary" and request.method == "GET"
             and analyticsmod.verify_session(
@@ -276,7 +299,7 @@ async def api_key_gate(request: Request, call_next):
     if (path.startswith("/api/") and path not in public_paths
             and not is_badge and not is_status and not is_trial
             and not is_cert_verify and not is_track
-            and not is_analytics_auth):
+            and not is_analytics_auth and not is_dashboard_auth):
         presented = request.headers.get("x-api-key", "")
         org = None
         actor = ""
@@ -4418,6 +4441,77 @@ async def analytics_login(request: Request):
     if session is None:
         raise HTTPException(401, "كلمة السر غلط")
     return {"session": session}
+
+
+# ---------------------------------------------------------------------------
+# Main-dashboard password login (api/dashboard_auth.py) — separate from
+# the analytics password above. The session is read-only for the owner
+# org (gate allow-list); writes still require a real API key.
+# POST /api/dashboard/login|setup|logout are public at the gate with
+# handler-enforced token/password checks + rate limits;
+# GET /dashboard/setup is the one-time password setup page.
+# ---------------------------------------------------------------------------
+
+async def _dashboard_auth_body(request: Request) -> dict:
+    raw = await request.body()
+    if len(raw) > 2048:
+        raise HTTPException(413, "Payload too large")
+    try:
+        body = json.loads(raw or b"{}")
+    except (ValueError, UnicodeDecodeError):
+        raise HTTPException(400, "Body must be JSON")
+    if not isinstance(body, dict):
+        raise HTTPException(400, "Body must be JSON")
+    return body
+
+
+@app.get("/dashboard/setup", response_class=HTMLResponse)
+@limiter.limit("30/minute")
+def dashboard_setup_page(request: Request):
+    """One-time main-dashboard password setup page (token in query)."""
+    return HTMLResponse(dashauthmod.setup_html(),
+                        headers={"Cache-Control": "no-store",
+                                 "X-Robots-Tag": "noindex, nofollow",
+                                 "Referrer-Policy": "no-referrer"})
+
+
+@app.post("/api/dashboard/setup")
+@limiter.limit("5/minute")
+async def dashboard_setup(request: Request):
+    """Set the main-dashboard password with a one-time setup token.
+
+    Resetting an existing password additionally requires the master key.
+    """
+    body = await _dashboard_auth_body(request)
+    master_ok = secrets.compare_digest(
+        request.headers.get("x-api-key", ""), API_KEY)
+    try:
+        dashauthmod.setup_password(body.get("token", ""),
+                                   body.get("password", ""),
+                                   master_ok=master_ok)
+    except dashauthmod.AuthError as e:
+        raise HTTPException(e.status, str(e))
+    return {"ok": True}
+
+
+@app.post("/api/dashboard/login")
+@limiter.limit("5/minute")
+async def dashboard_login(request: Request):
+    """Main-dashboard password login; returns a read-only session token."""
+    body = await _dashboard_auth_body(request)
+    session = dashauthmod.login(body.get("password", ""))
+    if session is None:
+        raise HTTPException(401, "كلمة السر غلط")
+    return {"session": session}
+
+
+@app.post("/api/dashboard/logout")
+@limiter.limit("30/minute")
+async def dashboard_logout(request: Request):
+    """Revoke the caller's own main-dashboard session token."""
+    dashauthmod.revoke_session(
+        request.headers.get("x-dashboard-session", ""))
+    return {"ok": True}
 
 
 @app.get("/api/scans/{scan_id}/report.pdf")
