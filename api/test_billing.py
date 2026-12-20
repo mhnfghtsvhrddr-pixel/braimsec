@@ -63,7 +63,7 @@ check("consume_scan refuses 11th", consume_scan(org_a) is False)
 
 set_plan(org_a, "pro")
 allowed, used, quota = quota_status(org_a)
-check("upgrade to pro re-opens quota", allowed and quota == 500)
+check("upgrade to pro re-opens quota", allowed and quota == 1000)
 check("usage counter preserved across upgrade", used == 10)
 
 # --- API-level -----------------------------------------------------------------
@@ -80,7 +80,7 @@ with TestClient(main.app) as client:
     check("scan created on pro plan", r.status_code == 200 and "scan_id" in r.json())
 
     # Exhaust quota at module level, then API must return 402
-    for _ in range(500 - 11):
+    for _ in range(1000 - 11):
         consume_scan(org_a)
     allowed, used, quota = quota_status(org_a)
     assert not allowed, f"expected exhausted, got {allowed} {used}/{quota}"
