@@ -1,0 +1,182 @@
+# BraimSec API scan — GitLab CI template.
+#
+# Zips the checkout (excluding .git), uploads it to the BraimSec API,
+# polls until the scan finishes, downloads the SARIF report as a job
+# artifact, and fails the job on error/warning findings.
+#
+# Usage — either include this file from your .gitlab-ci.yml:
+#
+#   include:
+#     - remote: 'https://<host>/integrations/gitlab-ci/braimsec.gitlab-ci.yml'
+#
+# or copy the `braimsec` job below into your own .gitlab-ci.yml.
+#
+# Required CI/CD variable (Settings -> CI/CD -> Variables):
+#   BRAIMSEC_API_KEY   your BraimSec API key (masked; see README.md
+#                      for the protected-variable caveat)
+# Optional variables:
+#   BRAIMSEC_API_URL          default https://api.braimsec.world
+#   BRAIMSEC_FAIL_ON          default "error,warning"
+#   BRAIMSEC_SARIF_FILE       default braimsec.sarif
+#   BRAIMSEC_TIMEOUT_SECONDS  default 900
+
+stages:
+  - test
+
+variables:
+  BRAIMSEC_API_URL: "https://api.braimsec.world"
+  BRAIMSEC_FAIL_ON: "error,warning"
+  BRAIMSEC_SARIF_FILE: "braimsec.sarif"
+  BRAIMSEC_TIMEOUT_SECONDS: "900"
+
+braimsec:
+  stage: test
+  image: python:3.12-slim
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq zip curl
+  script:
+    - |
+      set -eu
+
+      if [ -z "${BRAIMSEC_API_KEY:-}" ]; then
+        echo "ERROR: BRAIMSEC_API_KEY is not set."
+        echo "Add it under Settings -> CI/CD -> Variables (masked)."
+        echo "If the variable is 'protected', it is only exposed to"
+        echo "pipelines on protected branches/tags — merge-request"
+        echo "pipelines will not receive it. See README.md."
+        exit 1
+      fi
+      case "$BRAIMSEC_TIMEOUT_SECONDS" in
+        ''|*[!0-9]*)
+          echo "ERROR: BRAIMSEC_TIMEOUT_SECONDS must be a positive integer, got: $BRAIMSEC_TIMEOUT_SECONDS"
+          exit 1
+          ;;
+      esac
+      API_URL="${BRAIMSEC_API_URL%/}"
+
+      TMP_DIR="$(mktemp -d)"
+      trap 'rm -rf "$TMP_DIR"' EXIT
+
+      # --- Zip the checkout, excluding .git ---------------------------
+      echo "Zipping checkout (excluding .git)..."
+      zip -qr "$TMP_DIR/workspace.zip" . -x '.git/*' "$BRAIMSEC_SARIF_FILE"
+
+      # --- Start the scan ----------------------------------------------
+      echo "Uploading to $API_URL/api/scans ..."
+      HTTP_CODE="$(curl -sS -o "$TMP_DIR/create.json" -w '%{http_code}' \
+        -H "X-API-Key: $BRAIMSEC_API_KEY" \
+        -F "file=@$TMP_DIR/workspace.zip;filename=workspace.zip" \
+        "$API_URL/api/scans")"
+      case "$HTTP_CODE" in
+        2*) ;;
+        *)
+          echo "ERROR: BraimSec scan upload failed (HTTP $HTTP_CODE):"
+          cat "$TMP_DIR/create.json" || true
+          echo
+          exit 1
+          ;;
+      esac
+      SCAN_ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["scan_id"])' "$TMP_DIR/create.json")"
+      echo "Scan started: $SCAN_ID"
+
+      # --- Poll until done / failed / timeout --------------------------
+      DEADLINE=$(( $(date +%s) + BRAIMSEC_TIMEOUT_SECONDS ))
+      STATUS=""
+      while :; do
+        HTTP_CODE="$(curl -sS -o "$TMP_DIR/status.json" -w '%{http_code}' \
+          -H "X-API-Key: $BRAIMSEC_API_KEY" \
+          "$API_URL/api/scans/$SCAN_ID")"
+        case "$HTTP_CODE" in
+          2*) ;;
+          *)
+            echo "ERROR: BraimSec status check failed (HTTP $HTTP_CODE):"
+            cat "$TMP_DIR/status.json" || true
+            echo
+            exit 1
+            ;;
+        esac
+        STATUS="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("status",""))' "$TMP_DIR/status.json")"
+        case "$STATUS" in
+          done|failed) break ;;
+          queued|running) ;;
+          *) echo "Unexpected scan status: '$STATUS' (still polling)" ;;
+        esac
+        if [ "$(date +%s)" -ge "$DEADLINE" ]; then
+          echo "ERROR: BraimSec scan $SCAN_ID did not finish within ${BRAIMSEC_TIMEOUT_SECONDS}s (last status: $STATUS)."
+          exit 1
+        fi
+        echo "Scan $SCAN_ID status: $STATUS — waiting..."
+        sleep 10
+      done
+
+      # --- Severity summary --------------------------------------------
+      count_for() {
+        python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("severity_summary",{}).get(sys.argv[2],0))' \
+          "$TMP_DIR/status.json" "$1"
+      }
+      ERROR_COUNT="$(count_for error)"
+      WARNING_COUNT="$(count_for warning)"
+      NOTE_COUNT="$(count_for note)"
+      echo "BraimSec scan $SCAN_ID finished with status '$STATUS': $ERROR_COUNT error, $WARNING_COUNT warning, $NOTE_COUNT note."
+
+      # --- Download SARIF (kept as a job artifact) ----------------------
+      SARIF_DIR="$(dirname "$BRAIMSEC_SARIF_FILE")"
+      [ "$SARIF_DIR" = "." ] || mkdir -p "$SARIF_DIR"
+      SARIF_OK=1
+      HTTP_CODE="$(curl -sS -o "$BRAIMSEC_SARIF_FILE" -w '%{http_code}' \
+        -H "X-API-Key: $BRAIMSEC_API_KEY" \
+        "$API_URL/api/scans/$SCAN_ID/sarif")" || SARIF_OK=0
+      case "$HTTP_CODE" in
+        2*) echo "SARIF report written to $BRAIMSEC_SARIF_FILE" ;;
+        *) SARIF_OK=0 ;;
+      esac
+      if [ "$SARIF_OK" -ne 1 ]; then
+        if [ "$STATUS" = "done" ]; then
+          echo "ERROR: Failed to download SARIF report (HTTP ${HTTP_CODE:-curl error})."
+          exit 1
+        fi
+        echo "WARNING: Could not download SARIF report for failed scan (HTTP ${HTTP_CODE:-curl error})."
+        rm -f "$BRAIMSEC_SARIF_FILE"
+      fi
+
+      # --- Gate ---------------------------------------------------------
+      if [ "$STATUS" = "failed" ]; then
+        SCAN_ERROR="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("error") or "unknown error")' "$TMP_DIR/status.json")"
+        echo "ERROR: BraimSec scan $SCAN_ID failed: $SCAN_ERROR"
+        exit 1
+      fi
+
+      GATE_FAILED=0
+      OLD_IFS="$IFS"
+      IFS=','
+      # shellcheck disable=SC2086  # intentional word splitting on commas
+      set -- $BRAIMSEC_FAIL_ON
+      IFS="$OLD_IFS"
+      for sev in "$@"; do
+        sev="$(printf '%s' "$sev" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+        [ -n "$sev" ] || continue
+        case "$sev" in
+          error|warning|note) ;;
+          *)
+            echo "ERROR: Unknown severity in BRAIMSEC_FAIL_ON: '$sev' (expected error, warning or note)."
+            exit 1
+            ;;
+        esac
+        count="$(count_for "$sev")"
+        if [ "$count" -gt 0 ]; then
+          echo "ERROR: BraimSec gate: $count '$sev' finding(s) — failing (BRAIMSEC_FAIL_ON: $BRAIMSEC_FAIL_ON)."
+          GATE_FAILED=1
+        fi
+      done
+      if [ "$GATE_FAILED" -ne 0 ]; then
+        exit 1
+      fi
+      echo "BraimSec gate passed (BRAIMSEC_FAIL_ON: $BRAIMSEC_FAIL_ON)."
+  artifacts:
+    when: always
+    paths:
+      - $BRAIMSEC_SARIF_FILE
+    expire_in: 1 week
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
