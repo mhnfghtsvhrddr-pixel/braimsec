@@ -355,6 +355,58 @@ _doc("GET", "/api/scans/{scan_id}/diff",
          "429": _err429(),
      })
 
+_doc("GET", "/api/security/overview",
+     tag="Scans",
+     summary="Integrated security overview",
+     description=("One payload for the security dashboard: per "
+                  "project/target the latest completed scan with "
+                  "severity counters folded to critical/high/medium/low "
+                  "(error->critical, warning->high, note/info/low->low), "
+                  "changes against the previous completed scan of the "
+                  "same project/target (new/fixed/persisting by the "
+                  "stable fingerprint tool|rule_id|file|message), fix "
+                  "state derived from that comparison plus real triage "
+                  "states, a chronological trend of the last "
+                  "trend_limit completed scans, and the most recent "
+                  "scans in any status. Projects with no completed scan "
+                  "report latest_scan null. Viewers may read; "
+                  "project-scoped keys see only their project."),
+     auth="key", min_role="viewer", org_scope=False, rate_limit="60/minute",
+     params=[
+         _param("trend_limit", "query", "integer",
+                "Completed scans in the trend series (1..50).",
+                False, example=12),
+     ],
+     request_body=None,
+     responses={
+         "200": _resp("Security overview for the caller's scope.",
+                      {"summary": {"projects": 2, "scans_total": 5,
+                                   "scans_done": 4,
+                                   "open_findings": 7,
+                                   "by_severity": {"critical": 2,
+                                                   "high": 3,
+                                                   "medium": 1,
+                                                   "low": 1},
+                                   "changes": {"new": 1, "fixed": 3,
+                                               "persisting": 4,
+                                               "compared_projects": 1}},
+                       "projects": [{"project_id": "p_1234abcd",
+                                     "project_name": "api",
+                                     "target_name": "api",
+                                     "scan_count": 3, "done_count": 3,
+                                     "latest_scan": {"id": "b2c3d4e5f6a7",
+                                                     "total": 5},
+                                     "changes": {"new": 1, "fixed": 3,
+                                                 "persisting": 4,
+                                                 "fix_rate": 0.429},
+                                     "fix_state": "improving"}],
+                       "trend": [], "recent_scans": []}),
+         "400": _err400("trend_limit: 1..50"),
+         "401": _err401(),
+         "422": _err422(),
+         "429": _err429(),
+     })
+
 _doc("POST", "/api/scans/{scan_id}/ai-review",
      tag="Scans",
      summary="Request AI review",
