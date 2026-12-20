@@ -21,6 +21,7 @@ import sqlite3
 import sys
 import tempfile
 import time
+import urllib.parse
 import uuid
 import zipfile
 from contextlib import asynccontextmanager
@@ -100,11 +101,13 @@ from billing import (  # noqa: E402
     ensure_subscription, get_subscription, list_plans, list_projects,
     provision_key, quota_check, quota_status, record_usage,
     delete_org_data, revoke_key, role_rank, rotate_key, run_expiry,
-    seed_plans, start_trial,
+    resume_subscription, seed_plans, set_subscription_plan, start_trial,
+    trial_days_remaining,
     usage_count, verify_key,
 )
 import nowpayments_pay as nowpay  # noqa: E402
 import paddle_pay as paddlepay  # noqa: E402
+import invoices as invoicesmod  # noqa: E402
 import dodo_pay as dodopay  # noqa: E402
 import auth as authmod  # noqa: E402
 
@@ -6969,13 +6972,38 @@ def api_subscription(request: Request):
     require_org_scope(request)
     sub = get_subscription(request.state.org_id)
     plan = effective_plan(request.state.org_id)
+    card_live = bool(paddlepay.price_map()
+                     and os.environ.get("PADDLE_WEBHOOK_SECRET"))
     return {
         "plan_id": sub["plan_id"],
         "plan_name": sub["plan_name"],
         "status": sub["status"],
         "current_period_start": sub["current_period_start"],
         "current_period_end": sub["current_period_end"],
+        "renewal_date": (sub["current_period_end"]
+                         if sub["status"] in ("active", "trialing",
+                                              "past_due") else None),
+        "access_until": sub["current_period_end"],
         "trial_ends_at": sub["trial_ends_at"],
+        "trial_days_remaining": trial_days_remaining(sub),
+        "canceled_at": sub.get("canceled_at"),
+        "can_resume": bool(sub["status"] == "canceled"
+                           and sub["current_period_end"]
+                           and sub["current_period_end"]
+                           > datetime.now(timezone.utc).isoformat()),
+        "payment_provider": sub.get("payment_provider"),
+        "payment_methods": {
+            "whish": {"available": True, "number": "+96176084582",
+                      "note": "Lebanon: pay by Whish, send the "
+                              "screenshot on WhatsApp; activation is "
+                              "manual after verification."},
+            "card": {"available": card_live,
+                     "status": "live" if card_live
+                     else "verification_pending",
+                     "note": "Card checkout via Paddle is under "
+                             "verification; no date promised."
+                     if not card_live else "Card checkout via Paddle."},
+        },
         "quotas": {
             "scans": plan["scan_quota"],
             "ai_reviews": plan["ai_review_quota"],
@@ -7030,6 +7058,161 @@ async def api_cancel_subscription(request: Request):
             "note": "Canceled instantly. No card was charged. Access "
                     "continues until access_until, then free quotas "
                     "apply and your data is kept."}
+
+
+@app.post("/api/subscription/resume")
+@limiter.limit("10/minute")
+async def api_resume_subscription(request: Request):
+    """Undo an instant cancel while the period is still running."""
+    require_org_scope(request)
+    require_role(request, "owner")
+    try:
+        restored = resume_subscription(request.state.org_id)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    _audit(request, "subscription.resumed", "subscription",
+           request.state.org_id, {"status": restored})
+    sub = get_subscription(request.state.org_id)
+    return {"ok": True, "status": restored,
+            "access_until": sub["current_period_end"]}
+
+
+@app.post("/api/subscription/change")
+@limiter.limit("10/minute")
+async def api_change_subscription(request: Request):
+    """Request a plan change with honest payment instructions.
+
+    The plan does NOT change here: card checkout is under Paddle
+    verification and Whish activation is manual after the transfer
+    is verified. This returns exactly what to pay and where, and
+    records the request in the audit log.
+    """
+    require_org_scope(request)
+    require_role(request, "owner")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    tier = str((body or {}).get("tier", "")).lower()
+    cycle = str((body or {}).get("cycle", "monthly")).lower()
+    entry = invoicesmod.PUBLIC_TIERS.get((tier, cycle))
+    if not entry:
+        raise HTTPException(
+            400, "tier must be starter/pro/advanced and cycle "
+                 "monthly/annual")
+    cents, plan_id = entry
+    sub = get_subscription(request.state.org_id)
+    _audit(request, "subscription.change_requested", "subscription",
+           request.state.org_id,
+           {"tier": tier, "cycle": cycle, "from_plan": sub["plan_id"]})
+    card_live = bool(paddlepay.price_map()
+                     and os.environ.get("PADDLE_WEBHOOK_SECRET"))
+    return {
+        "ok": True,
+        "changed": False,
+        "current_plan": sub["plan_id"],
+        "requested": {"tier": tier, "cycle": cycle, "plan_id": plan_id,
+                      "amount_usd": cents / 100},
+        "payment": {
+            "whish": {"available": True, "number": "+96176084582",
+                      "amount_usd": cents / 100,
+                      "whatsapp": "https://wa.me/96176084582?text="
+                      + urllib.parse.quote(
+                          f"Hi BraimSec! I'd like to switch to "
+                          f"{tier} ({cycle}), ${cents // 100}. "
+                          f"Here is my Whish screenshot.")},
+            "card": {"available": card_live,
+                     "status": "live" if card_live
+                     else "verification_pending"},
+        },
+        "note": "Your plan changes only after payment is confirmed. "
+                "In Lebanon, pay by Whish and send the screenshot; "
+                "activation and your invoice follow verification. "
+                "Card checkout is under Paddle verification.",
+    }
+
+
+@app.get("/api/invoices")
+def api_invoices(request: Request):
+    """The org's paid invoices/receipts (confirmed payments only)."""
+    require_org_scope(request)
+    return {"invoices": invoicesmod.list_invoices(request.state.org_id)}
+
+
+@app.get("/api/invoices/{invoice_id}/download")
+def api_invoice_download(request: Request, invoice_id: str):
+    """Download one invoice as printable HTML (org-scoped)."""
+    require_org_scope(request)
+    inv = invoicesmod.get_invoice(request.state.org_id, invoice_id)
+    if not inv:
+        raise HTTPException(404, "Invoice not found")
+    org_name = ""
+    try:
+        db = get_db()
+        try:
+            row = db.execute("SELECT name FROM organizations WHERE id=?",
+                             (request.state.org_id,)).fetchone()
+            org_name = row["name"] if row else ""
+        finally:
+            db.close()
+    except Exception:  # noqa: BLE001 - receipt still renders without name
+        org_name = ""
+    return Response(
+        content=invoicesmod.render_invoice_html(inv, org_name),
+        media_type="text/html",
+        headers={"Content-Disposition":
+                 f'attachment; filename="{inv["number"]}.html"'})
+
+
+@app.post("/api/admin/whish-activate")
+@limiter.limit("30/minute")
+async def api_whish_activate(request: Request):
+    """Owner-only: activate a verified Whish payment + issue invoice.
+
+    Body: {org_id, tier, cycle, ref}. Idempotent on ref: replaying
+    the same transfer reference returns the same invoice and does
+    not extend the period twice.
+    """
+    require_org_scope(request)
+    require_role(request, "owner")
+    if request.state.org_id != OWNER_ORG_ID:
+        raise HTTPException(403, "Owner organization only")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    org_id = str((body or {}).get("org_id", ""))
+    tier = str((body or {}).get("tier", "")).lower()
+    cycle = str((body or {}).get("cycle", "monthly")).lower()
+    ref = str((body or {}).get("ref", "")).strip() or None
+    entry = invoicesmod.PUBLIC_TIERS.get((tier, cycle))
+    if not org_id or not entry:
+        raise HTTPException(400, "org_id, tier and cycle are required")
+    cents, plan_id = entry
+    if ref:
+        existing = [i for i in invoicesmod.list_invoices(org_id)
+                    if i.get("external_ref") == ref]
+        if existing:
+            return {"ok": True, "duplicate": True,
+                    "invoice": existing[0]}
+    from datetime import timedelta as _td
+    days = 365 if cycle == "annual" else 30
+    period_end = (datetime.now(timezone.utc)
+                  + _td(days=days)).isoformat()
+    try:
+        set_subscription_plan(org_id, plan_id, "active",
+                              provider="whish", period_end=period_end)
+        inv = invoicesmod.issue_invoice(
+            org_id, tier, cycle, "whish", external_ref=ref,
+            period_start=datetime.now(timezone.utc).isoformat(),
+            period_end=period_end)
+    except KeyError as e:
+        raise HTTPException(404, str(e))
+    _audit(request, "subscription.whish_activated", "subscription",
+           org_id, {"tier": tier, "cycle": cycle,
+                    "invoice": inv["number"]})
+    return {"ok": True, "duplicate": False, "invoice": inv,
+            "access_until": period_end}
 
 
 @app.delete("/api/account")
