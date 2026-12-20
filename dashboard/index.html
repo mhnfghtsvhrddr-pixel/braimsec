@@ -359,10 +359,14 @@
   .row > .btn, .row > .btn-ghost { flex-shrink: 0; }
   @media (max-width: 640px) {
     .scan-card { flex-direction: column; align-items: flex-start; gap: 0.8rem; }
-    th:nth-child(4), td:nth-child(4) { display: none; }
-    nav { padding: 0.55rem 1rem; overflow-x: auto; }
+    nav { padding: 0.55rem 1rem; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    nav button { flex: none; white-space: nowrap; min-height: 40px; }
     header { padding: 0.8rem 1rem; flex-wrap: wrap; }
     header p { display: none; }
+    /* header controls: wrap onto their own rows, nothing off-screen */
+    header > div:last-child { flex-wrap: wrap; width: 100%; margin-inline-start: 0 !important; }
+    header input { flex: 1 1 9rem; min-width: 0; width: auto !important; min-height: 40px; }
+    header .btn-ghost { min-height: 40px; flex: none; }
     #view-sched .row > .btn, #view-sched .row > .btn-ghost { width: 100%; }
     /* موبايل: الجداول تُمرَّر أفقياً بدل أن تنكسر، والهوامش والخطوط تنكمش */
     #leads-wrap, #keys-wrap, #scans-list-wrap, #sched-wrap, #vcs-wrap,
