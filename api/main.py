@@ -5406,9 +5406,9 @@ def trial_report_page(request: Request, scan_id: str):
 .skel{border:1px solid #2a3358;border-radius:8px;padding:18px;background:#121833;margin:12px 0}.skel i{display:block;height:13px;border-radius:6px;background:linear-gradient(90deg,#0b1020 25%,#1b2350 50%,#0b1020 75%);background-size:200% 100%;animation:sk 1.4s ease infinite;margin-bottom:11px}.skel i:last-child{width:55%;margin:0}@keyframes sk{from{background-position:200% 0}to{background-position:-200% 0}}@media(prefers-reduced-motion:reduce){.skel i{animation:none}}footer{border-top:1px solid #2a3358;margin-top:36px;padding-top:18px;font-size:13.5px;color:#93a1b5;line-height:2}a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #8fb0ff;outline-offset:3px}
 body{font-family:system-ui,sans-serif;background:#0b1020;color:#e6e9f5;margin:0;
 display:flex;justify-content:center;padding:40px 16px}
-main{max-width:640px;width:100%} h1{font-size:24px} p.sub{color:#9aa3c7}
+main{max-width:640px;width:100%;min-width:0} h1{font-size:24px} p.sub{color:#9aa3c7}
 .chip{display:inline-block;padding:2px 10px;border-radius:99px;margin:2px;background:#1b2350;font-size:13px}
-.finding{border:1px solid #2a3358;border-radius:8px;padding:10px 12px;margin:8px 0;font-size:14px}
+.finding{border:1px solid #2a3358;border-radius:8px;padding:10px 12px;margin:8px 0;font-size:14px;overflow-wrap:anywhere}
 .finding b{color:#ffb4b4} code{color:#9fd0ff} a{color:#8fb0ff}
 .cta{margin-top:18px;border:1px solid #4f6df5;border-radius:10px;padding:14px;background:#121a3a}
 </style></head><body><main>""" + body + """
@@ -5809,11 +5809,12 @@ body{font-family:system-ui,sans-serif;background:#0b1020;color:#e6e9f5;
 margin:0;display:flex;justify-content:center;padding:40px 16px}
 main{max-width:640px;width:100%}
 h1{font-size:26px} p.sub{color:#9aa3c7}
-form{display:flex;gap:8px;margin:20px 0}
-input{flex:1;padding:12px;border-radius:8px;border:1px solid #2a3358;
+form{display:flex;gap:8px;margin:20px 0;flex-wrap:wrap}
+form label{flex:1 1 100%}
+input{flex:1 1 12rem;min-width:0;padding:12px;border-radius:8px;border:1px solid #2a3358;
 background:#121833;color:#e6e9f5;font-size:15px}
 button{padding:12px 18px;border:0;border-radius:8px;background:#4f6df5;
-color:#fff;font-size:15px;cursor:pointer}
+color:#fff;font-size:15px;cursor:pointer;flex:none;min-height:44px}
 button:disabled{opacity:.5}
 .chip{display:inline-block;padding:2px 10px;border-radius:99px;margin:2px;
 background:#1b2350;font-size:13px}
