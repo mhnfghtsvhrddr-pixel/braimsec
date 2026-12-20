@@ -1946,6 +1946,15 @@ const I18N = {
   "err.load": "تعذر التحميل",
   "cmn.loading": "جارٍ التحميل…",
   "bill.upto": "حتى {v}",
+  "bill.trial_left": "أيام التجربة المتبقية",
+  "bill.renewal": "تاريخ التجديد / نهاية الوصول",
+  "bill.pay_h": "💳 الدفع وإدارة الخطة",
+  "bill.pay_note": "الدفع بالبطاقة قيد التوثيق عند Paddle بلا تاريخ موعود. في لبنان: ادفع Whish على +96176084582 وابعت لقطة الشاشة واتساب، والتفعيل والفاتورة بعد التحقق.",
+  "bill.change": "طلب تغيير الخطة",
+  "bill.resume": "استئناف الاشتراك",
+  "bill.invoices_h": "🧾 الفواتير والإيصالات",
+  "bill.invoices_empty": "لا فواتير بعد — بتظهر هون بعد أول دفعة مؤكدة.",
+  "bill.download": "تنزيل",
   "keys.admin_hint": "إدارة المفاتيح تتطلب مفتاحاً بدور <b>مدير</b> أو أعلى.",
   "keys.empty": "لا توجد مفاتيح بعد.",
   "th.name": "الاسم",
@@ -2743,6 +2752,15 @@ const I18N = {
   "err.load": "Failed to load",
   "cmn.loading": "Loading…",
   "bill.upto": "Up to {v}",
+  "bill.trial_left": "Trial days remaining",
+  "bill.renewal": "Renewal / access until",
+  "bill.pay_h": "💳 Payment & plan management",
+  "bill.pay_note": "Card checkout is under Paddle verification, no date promised. In Lebanon: pay by Whish to +96176084582 and send the screenshot on WhatsApp; activation and invoice follow verification.",
+  "bill.change": "Request plan change",
+  "bill.resume": "Resume subscription",
+  "bill.invoices_h": "🧾 Invoices & receipts",
+  "bill.invoices_empty": "No invoices yet — they appear here after your first confirmed payment.",
+  "bill.download": "Download",
   "keys.admin_hint": "Key management requires an <b>admin</b> key or higher.",
   "keys.empty": "No keys yet.",
   "th.name": "Name",
@@ -3904,17 +3922,46 @@ async function deleteAccount() {
     document.body.innerHTML = `<main style="max-width:560px;margin:10vh auto;padding:24px;font-family:system-ui"><h2>BraimSec</h2><p>${t("bill.delete_done")}</p></main>`;
   } catch (e) { msg.textContent = e.message; }
 }
+async function resumeSubscription() {
+  const msg = document.getElementById("cancel-msg");
+  try { await api("/subscription/resume", { method: "POST" }); loadBilling(); }
+  catch (e) { if (msg) msg.textContent = e.message; }
+}
+async function requestPlanChange(tier) {
+  const cycle = document.getElementById("bill-cycle").value;
+  const msg = document.getElementById("change-msg");
+  try {
+    const r = await api("/subscription/change", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tier, cycle }) });
+    msg.innerHTML = esc(r.note) + ' <a href="' + esc(r.payment.whish.whatsapp) +
+      '" target="_blank" rel="noopener">WhatsApp</a>';
+  } catch (e) { msg.textContent = e.message; }
+}
+async function downloadInvoice(id, number) {
+  const r = await fetch(API + "/invoices/" + encodeURIComponent(id) + "/download",
+    { headers: authHeaders() });
+  if (!r.ok) return;
+  const blob = await r.blob();
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = number + ".html";
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
 async function loadBilling() {
   const wrap = document.getElementById("billing-wrap");
   wrap.innerHTML = `<p style="color:var(--muted)"><span class="spinner"></span> ${t("cmn.loading")}</p>`;
   try {
-    const [sub, usage, plans] = await Promise.all([
-      api("/subscription"), api("/usage"), api("/plans")
+    const [sub, usage, plans, inv] = await Promise.all([
+      api("/subscription"), api("/usage"), api("/plans"),
+      api("/invoices").catch(() => ({ invoices: [] }))
     ]);
     const lim = v => v < 0 ? t("bill.unlimited") : tf("bill.upto",{v});
     const stCls = { active: "b-active", trialing: "b-trialing", past_due: "b-past_due", canceled: "b-canceled", expired: "b-expired" }[sub.status] || "b-queued";
     const trial = sub.status === "trialing" && sub.trial_ends_at
-      ? `<div class="kv"><span class="k">${t("bill.trial_end")}</span><span>${fmtD(sub.trial_ends_at)}</span></div>` : "";
+      ? `<div class="kv"><span class="k">${t("bill.trial_end")}</span><span>${fmtD(sub.trial_ends_at)}</span></div>
+         <div class="kv"><span class="k">${t("bill.trial_left")}</span><span><b>${sub.trial_days_remaining ?? "—"}</b></span></div>` : "";
     const usageRow = (label, u) => {
       if (u.unlimited) return `<div class="kv"><span class="k">${label}</span><span>∞ ${t("bill.unlimited")}</span></div>`;
       const pct = u.quota > 0 ? Math.min(100, Math.round(u.used / u.quota * 100)) : 0;
@@ -3927,6 +3974,7 @@ async function loadBilling() {
         <div class="kv"><span class="k">${t("bill.plan")}</span><span><b>${esc(sub.plan_name)}</b></span></div>
         <div class="kv"><span class="k">${t("bill.status")}</span><span class="badge ${stCls}">${SUB_AR[sub.status] || esc(sub.status)}</span></div>
         <div class="kv"><span class="k">${t("bill.period")}</span><span>${fmtD(sub.current_period_start)} ← ${fmtD(sub.current_period_end)}</span></div>
+        <div class="kv"><span class="k">${t("bill.renewal")}</span><span>${fmtD(sub.renewal_date || sub.access_until)}</span></div>
         ${trial}
         <div class="kv"><span class="k">${t("bill.projects")}</span><span>${lim(sub.limits.max_projects)}</span></div>
         <div class="kv"><span class="k">${t("bill.seats")}</span><span>${lim(sub.limits.max_seats)}</span></div>
@@ -3935,6 +3983,26 @@ async function loadBilling() {
         ${usageRow(t("bill.scans"), usage.scans)}
         ${usageRow(t("bill.ai"), usage.ai_reviews)}
         <p style="color:var(--muted);font-size:0.82rem;margin-top:0.6rem">${t("bill.no_roll")}</p>
+      </div>
+      <div class="panel"><h3>${t("bill.pay_h")}</h3>
+        <p style="color:var(--muted);font-size:0.88rem;line-height:1.7">${t("bill.pay_note")}</p>
+        <p class="row" style="gap:0.5rem;flex-wrap:wrap">
+          <select id="bill-cycle" aria-label="cycle">
+            <option value="monthly">Monthly / شهري</option>
+            <option value="annual">Annual / سنوي (2 months free)</option>
+          </select>
+          ${["starter","pro","advanced"].map(x =>
+            `<button class="btn-ghost" onclick="requestPlanChange('${x}')">${t("bill.change")}: ${x}</button>`).join("")}
+          ${sub.can_resume ? `<button class="btn" onclick="resumeSubscription()">${t("bill.resume")}</button>` : ""}
+        </p>
+        <p id="change-msg" role="status" aria-live="polite" style="font-size:0.88rem"></p>
+      </div>
+      <div class="panel"><h3>${t("bill.invoices_h")}</h3>
+        ${(inv.invoices || []).length ? (inv.invoices || []).map(i =>
+          `<div class="kv"><span class="k">${esc(i.number)} · ${esc(i.tier)}/${esc(i.cycle)} · ${esc(i.payment_method)}</span>
+           <span><b>$${(i.amount_cents/100).toFixed(2)}</b> ${fmtD(i.issued_at)}
+           <button class="btn-ghost" onclick="downloadInvoice('${esc(i.id)}','${esc(i.number)}')">${t("bill.download")}</button></span></div>`).join("")
+          : `<p style="color:var(--muted);font-size:0.88rem">${t("bill.invoices_empty")}</p>`}
       </div>
       <div class="panel"><h3>${t("bill.cancel_h")}</h3>
         <p style="color:var(--muted);font-size:0.88rem;line-height:1.7">${t("bill.cancel_note")}</p>
@@ -3945,7 +4013,7 @@ async function loadBilling() {
         <p id="cancel-msg" role="status" aria-live="polite" style="font-size:0.88rem"></p>
       </div>`;
     const grid = document.getElementById("plans-grid");
-    grid.innerHTML = plans.map(p => `
+    grid.innerHTML = plans.filter(p => ["free","starter","pro","advanced"].includes(p.plan_id)).map(p => `
       <div class="plan-card${p.plan_id === sub.plan_id ? " current" : ""}">
         <div class="pname">${esc(p.name)} ${p.plan_id === sub.plan_id ? '<span class="badge b-active">${t("bill.your_plan")}</span>' : ""}</div>
         <div class="pprice">${esc(p.price_display)}</div>
