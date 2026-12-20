@@ -109,6 +109,13 @@ ACTIONS = frozenset({
     "maintenance.alert_suppressed",
     "uptime_digest.configured",
     "uptime_digest.sent",
+    "team.invite_created",
+    "team.invite_revoked",
+    "team.invite_accepted",
+    "team.member_role_changed",
+    "team.member_removed",
+    "dependency.alert_created",
+    "dependency.alert_acknowledged",
 })
 
 # Archival never touches recent history: the window must be at least
