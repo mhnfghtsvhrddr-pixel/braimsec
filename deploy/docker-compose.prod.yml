@@ -59,6 +59,8 @@ services:
       BRAIMSEC_BROKER_URL: redis://redis:6379/0
       BRAIMSEC_DB: ${HOST_DATA_DIR:-/data/braimsec}/braimsec.db
       BRAIMSEC_SCAN_ROOT: ${HOST_DATA_DIR:-/data/braimsec}/scans
+      # Absolute base for webhook receiver + OAuth callback URLs.
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://api.braimsec.world}
       PORT: 8000
     volumes:
       - ${HOST_DATA_DIR:-/data/braimsec}:${HOST_DATA_DIR:-/data/braimsec}
