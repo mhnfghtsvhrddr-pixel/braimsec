@@ -47,6 +47,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
 from database import get_db  # noqa: E402
 from audit import log_event  # noqa: E402
 from billing import quota_check, record_usage  # noqa: E402
+from secret_mask import mask_secrets  # noqa: E402
 
 
 def _audit_scan_terminal(db, scan_id: str, action: str, detail: dict):
@@ -123,6 +124,13 @@ celery_app.conf.update(
         # (lifecycle email; recorded as skipped until SMTP is configured).
         "braimsec.trial-ending": {
             "task": "braimsec.trial_ending",
+            "schedule": 24 * 3600.0,
+        },
+        # Daily dependency re-check: OSV may disclose a vulnerability in
+        # an already-scanned pin with zero code change. Alerts land in
+        # the dashboard (dependency_alerts); no email is claimed.
+        "braimsec.check-dependencies": {
+            "task": "braimsec.check_dependencies",
             "schedule": 24 * 3600.0,
         },
         "braimsec.backup-restore-test": {
@@ -639,6 +647,29 @@ def is_deterministic_failure(exc: BaseException) -> bool:
     return any(m in msg for m in _DETERMINISTIC_FAILURE_MARKERS)
 
 
+def _capture_dependency_snapshot(db, scan_id: str, target_dir: str):
+    """Snapshot pinned dependencies for daily OSV re-checks (best-effort).
+
+    Runs before source cleanup; stores pins only, never source code.
+    Anonymous trial scans are skipped (system org, no dashboard owner).
+    """
+    try:
+        row = db.execute(
+            "SELECT s.org_id, s.project_id, s.target_name, o.name AS org_name"
+            " FROM scans s LEFT JOIN organizations o ON o.id = s.org_id"
+            " WHERE s.id=?", (scan_id,)).fetchone()
+        if not row or not row["org_id"] or not row["target_name"]:
+            return
+        if (row["org_name"] or "") == "BraimSec Trial (system)":
+            return
+        import dependency_monitor
+        dependency_monitor.capture_snapshot(
+            row["org_id"], row["project_id"], row["target_name"],
+            scan_id, target_dir)
+    except Exception:  # noqa: BLE001 - monitoring never breaks a scan
+        log.exception("dependency snapshot failed for scan %s", scan_id)
+
+
 def _run_scan_impl(task_self, scan_id: str, target_dir: str,
                    cleanup_dir: str | None = None,
                    baseline_scan_id: str | None = None):
@@ -685,9 +716,10 @@ def _run_scan_impl(task_self, scan_id: str, target_dir: str,
                     ai_verdict, ai_confidence, ai_explanation, ai_fix)
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (scan_id, f["tool"], f["rule_id"], f["severity"],
-                 f["message"], f["file"], f["line"], f["col"],
+                 mask_secrets(f["message"]), f["file"], f["line"], f["col"],
                  f.get("ai_verdict"), f.get("ai_confidence"),
-                 f.get("ai_explanation"), f.get("ai_fix")),
+                 mask_secrets(f.get("ai_explanation")),
+                 mask_secrets(f.get("ai_fix"))),
             )
         db.execute(
             "UPDATE scans SET status='done', finished_at=?, total_findings=?,"
@@ -697,6 +729,7 @@ def _run_scan_impl(task_self, scan_id: str, target_dir: str,
              json.dumps(_engine_versions()), scan_id),
         )
         db.commit()
+        _capture_dependency_snapshot(db, scan_id, target_dir)
         _audit_scan_terminal(db, scan_id, "scan.completed",
                              {"total_findings": len(findings)})
     except Exception as e:  # noqa: BLE001 - prototype: record failure
@@ -776,6 +809,36 @@ def _run_scan_impl(task_self, scan_id: str, target_dir: str,
                           scan_id)
 
 
+@celery_app.task(name="braimsec.check_dependencies")
+def check_dependencies():
+    """Daily OSV re-check of captured dependency pins.
+
+    New vulnerabilities disclosed after the original scan become
+    dashboard alerts (dependency_alerts) + audit records. Fail-soft:
+    OSV/network errors create nothing and snapshots stay due.
+    """
+    import dependency_monitor
+    result = dependency_monitor.check_all_due(max_age_hours=24)
+    for alert in result.get("new_alerts", []):
+        try:
+            from audit import log_event
+            log_event(alert["org_id"], "system", "dependency.alert_created",
+                      "dependency_alert", str(alert["id"]),
+                      {"package": alert.get("name"),
+                       "version": alert.get("version"),
+                       "vuln_id": alert.get("vuln_id"),
+                       "severity": alert.get("severity"),
+                       "fixed_version": alert.get("fixed_version")}, "")
+        except Exception:  # noqa: BLE001 - alert row is the record
+            log.exception("dependency alert audit failed")
+    log.info("dependency check: due=%s checked=%s failed=%s new=%s",
+             result.get("due"), result.get("checked"),
+             result.get("failed"), len(result.get("new_alerts", [])))
+    return {"due": result.get("due"), "checked": result.get("checked"),
+            "failed": result.get("failed"),
+            "new_alerts": len(result.get("new_alerts", []))}
+
+
 @celery_app.task(name="braimsec.run_ai_review", bind=True, max_retries=2,
                  soft_time_limit=AI_REVIEW_SOFT_LIMIT_S)
 def run_ai_review(self, scan_id: str):
@@ -819,7 +882,8 @@ def _run_ai_review_impl(task_self, scan_id: str):
                 """UPDATE findings SET ai_verdict=?, ai_confidence=?,
                    ai_explanation=?, ai_fix=? WHERE id=?""",
                 (res["ai_verdict"], res["ai_confidence"],
-                 res["ai_explanation"], res["ai_fix"], f["id"]),
+                 mask_secrets(res["ai_explanation"]),
+                 mask_secrets(res["ai_fix"]), f["id"]),
             )
             db.commit()
             if org_id:
@@ -883,10 +947,12 @@ def _run_ai_review_impl(task_self, scan_id: str):
                             ai_verdict, ai_confidence, ai_explanation, ai_fix)
                            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                         (scan_id, "sink-audit", site["category"] + "-sink",
-                         site["severity"], res["ai_explanation"], site["file"],
+                         site["severity"],
+                         mask_secrets(res["ai_explanation"]), site["file"],
                          site["line"], site["col"], res["ai_verdict"],
-                         res["ai_confidence"], res["ai_explanation"],
-                         res["ai_fix"]),
+                         res["ai_confidence"],
+                         mask_secrets(res["ai_explanation"]),
+                         mask_secrets(res["ai_fix"])),
                     )
                     db.commit()
                     new_findings += 1
