@@ -23,7 +23,9 @@ from database import get_db, init_db  # noqa: E402
 
 PLANS = {
     "free": {"scans_per_month": 10, "label": "Free"},
-    "pro": {"scans_per_month": 500, "label": "Pro"},
+    "starter": {"scans_per_month": 100, "label": "Starter"},
+    "pro": {"scans_per_month": 1000, "label": "Pro"},
+    "advanced": {"scans_per_month": 10000, "label": "Advanced"},
     "team": {"scans_per_month": 5000, "label": "Team"},
 }
 DEFAULT_PLAN = "free"
@@ -389,12 +391,20 @@ def org_summary(org_id: str):
 # ---------------------------------------------------------------------------
 
 SEED_PLANS = [
-    # plan_id, name, price_cents/month (PLACEHOLDER), scans, ai_reviews,
+    # plan_id, name, price_cents/month, scans, ai_reviews,
     # max_projects, max_seats, features, rate_limit_tier
+    # Public catalog (pricing page): Starter $10, Pro $40, Advanced $120.
     ("free", "Free", 0,
      10, 0, 1, 1, ["sarif-export"], "standard"),
-    ("pro", "Pro", 4900,
-     500, 200, 5, 3, ["sarif-export", "webhooks", "pdf-reports"], "standard"),
+    ("starter", "Starter", 1000,
+     100, 0, 1, 1, ["sarif-export", "secret-detection"], "standard"),
+    ("pro", "Pro", 4000,
+     1000, 200, 10, 3,
+     ["sarif-export", "webhooks", "pdf-reports", "ai-triage"], "standard"),
+    ("advanced", "Advanced", 12000,
+     10000, 2000, -1, 10,
+     ["sarif-export", "webhooks", "pdf-reports", "ai-triage",
+      "audit-log", "priority-support"], "elevated"),
     ("team", "Team", 19900,
      5000, 2000, -1, 10,
      ["sarif-export", "webhooks", "pdf-reports", "sso", "priority-support"],
@@ -420,7 +430,9 @@ def seed_plans():
                                       features, rate_limit_tier)
                    VALUES (?,?,?,?,?,?,?,?,?)
                    ON CONFLICT(plan_id) DO UPDATE SET
-                     name=excluded.name, scan_quota=excluded.scan_quota,
+                     name=excluded.name,
+                     monthly_price_cents=excluded.monthly_price_cents,
+                     scan_quota=excluded.scan_quota,
                      ai_review_quota=excluded.ai_review_quota,
                      max_projects=excluded.max_projects,
                      max_seats=excluded.max_seats, features=excluded.features,
@@ -575,6 +587,50 @@ def cancel_subscription(org_id: str):
         db.commit()
     finally:
         db.close()
+
+
+def resume_subscription(org_id: str):
+    """Undo a cancel while the paid/trial period is still running.
+
+    Returns the restored status. Raises ValueError when there is
+    nothing to resume (not canceled, or period already ended — that
+    needs a new payment, never a silent free extension).
+    """
+    ensure_subscription(org_id)
+    sub = get_subscription(org_id)
+    if sub["status"] != "canceled":
+        raise ValueError("Subscription is not canceled")
+    now_s = _now()
+    if not sub["current_period_end"] or sub["current_period_end"] < now_s:
+        raise ValueError(
+            "The paid period already ended; a new payment is required")
+    restored = ("trialing" if sub["trial_ends_at"]
+                and sub["trial_ends_at"] > now_s else "active")
+    db = get_db()
+    try:
+        db.execute(
+            "UPDATE subscriptions SET status=?, canceled_at=NULL"
+            " WHERE org_id=?", (restored, org_id))
+        db.commit()
+    finally:
+        db.close()
+    return restored
+
+
+def trial_days_remaining(sub, now=None):
+    """Whole days left in the trial (ceil), or None when not trialing."""
+    if not sub or sub.get("status") != "trialing" \
+            or not sub.get("trial_ends_at"):
+        return None
+    from datetime import datetime as _dt
+    now = now or datetime.now(timezone.utc)
+    end = _dt.fromisoformat(sub["trial_ends_at"])
+    if end.tzinfo is None:
+        end = end.replace(tzinfo=timezone.utc)
+    secs = (end - now).total_seconds()
+    if secs <= 0:
+        return 0
+    return int(-(-secs // 86400))
 
 
 def delete_org_data(org_id: str) -> dict:
@@ -791,6 +847,14 @@ if __name__ == "__main__":
     p_sub.add_argument("org_id")
     p_sub.add_argument("plan_id")
     p_sub.add_argument("--status", default="active", choices=list(VALID_STATUSES))
+    p_whish = sub.add_parser(
+        "whish-activate",
+        help="Activate a verified Whish payment + issue its invoice")
+    p_whish.add_argument("org_id")
+    p_whish.add_argument("tier", choices=["starter", "pro", "advanced"])
+    p_whish.add_argument("cycle", choices=["monthly", "annual"])
+    p_whish.add_argument("--ref", default="",
+                         help="Whish transfer reference (idempotency)")
     p_cancel = sub.add_parser("cancel", help="Cancel at end of paid period")
     p_cancel.add_argument("org_id")
     p_exp = sub.add_parser("expire-run", help="Apply time-based transitions")
@@ -817,6 +881,18 @@ if __name__ == "__main__":
     elif args.cmd == "set-subscription":
         set_subscription_plan(args.org_id, args.plan_id, args.status)
         print(f"subscription -> {args.plan_id}/{args.status}")
+    elif args.cmd == "whish-activate":
+        from datetime import timedelta as _td
+        from invoices import PUBLIC_TIERS, issue_invoice
+        _cents, _plan = PUBLIC_TIERS[(args.tier, args.cycle)]
+        _days = 365 if args.cycle == "annual" else 30
+        _end = (datetime.now(timezone.utc) + _td(days=_days)).isoformat()
+        set_subscription_plan(args.org_id, _plan, "active",
+                              provider="whish", period_end=_end)
+        _inv = issue_invoice(args.org_id, args.tier, args.cycle, "whish",
+                             external_ref=args.ref or None,
+                             period_start=_now(), period_end=_end)
+        print(f"activated {_plan} until {_end}; invoice {_inv['number']}")
     elif args.cmd == "cancel":
         cancel_subscription(args.org_id)
         print("canceled (active until period end)")
