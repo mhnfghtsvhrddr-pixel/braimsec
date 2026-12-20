@@ -215,8 +215,18 @@ def ai_status_payload() -> dict:
     configured = bool(getattr(client, "configured", False))
     provider = "none"
     if configured:
-        provider = ("groq" if client.__class__.__name__ == "GroqClient"
-                    else "openai-compatible")
+        if client.__class__.__name__ == "GroqClient":
+            provider = "groq"
+        else:
+            api_url = str(getattr(client, "api_url", "")).lower()
+            if "api.cloudflare.com/" in api_url and "/ai/v1" in api_url:
+                provider = "cloudflare-workers-ai"
+            elif "openrouter.ai/" in api_url:
+                provider = "openrouter"
+            elif "generativelanguage.googleapis.com/" in api_url:
+                provider = "google-gemini"
+            else:
+                provider = "openai-compatible"
     return {
         "configured": configured,
         "provider": provider,
@@ -4244,8 +4254,8 @@ def fix_suggestion(request: Request, finding_id: int):
         raise HTTPException(
             503,
             "مزود الذكاء الاصطناعي غير مُعد على هذا السيرفر — "
-            "فعّل BRAIMSEC_GROQ_API_KEY (مفتاح مجاني من console.groq.com) "
-            "وقت النشر لاستخدام اقتراحات الإصلاح.",
+            "فعّل AI_API_URL وAI_API_KEY وAI_MODEL وقت النشر "
+            "(أو BRAIMSEC_GROQ_API_KEY) لاستخدام اقتراحات الإصلاح.",
         )
     func_src, imports_src = extract_fix_context(
         finding.get("file") or "", finding.get("line") or 0)
