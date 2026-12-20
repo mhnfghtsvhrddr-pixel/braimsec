@@ -19,9 +19,11 @@ a leaked secret or a config flag:
 
 The layer is provider-agnostic: any OpenAI-compatible chat API works.
 Configure via environment:
-    AI_API_URL   e.g. https://api.openai.com/v1
-    AI_API_KEY   secret key
-    AI_MODEL     e.g. gpt-4o-mini (default)
+    AI_API_URL   e.g. https://api.cloudflare.com/client/v4/accounts/<id>/ai/v1
+    AI_API_KEY   secret key/token
+    AI_MODEL     e.g. @cf/openai/gpt-oss-120b
+    AI_REASONING_EFFORT  optional: low | medium | high (reasoning models)
+    AI_TIMEOUT_S optional request timeout in seconds (default 60)
 
 Without configuration the layer degrades gracefully (verdict = "skipped").
 """
@@ -30,6 +32,9 @@ import os
 import urllib.request
 
 DEFAULT_MODEL = "gpt-4o-mini"
+DEFAULT_TIMEOUT_S = 60
+MAX_TOKENS_CAP = 2000
+_REASONING_EFFORTS = {"low", "medium", "high"}
 
 SECRETS_SYSTEM = (
     "You are a senior application security engineer reviewing a possible LEAKED SECRET.\n"
@@ -171,10 +176,22 @@ def route_system(finding):
 class LLMClient:
     """Minimal OpenAI-compatible chat client (stdlib only)."""
 
-    def __init__(self, api_url=None, api_key=None, model=None):
+    def __init__(self, api_url=None, api_key=None, model=None,
+                 timeout=None, reasoning_effort=None):
         self.api_url = (api_url or os.environ.get("AI_API_URL", "")).rstrip("/")
         self.api_key = api_key or os.environ.get("AI_API_KEY", "")
         self.model = model or os.environ.get("AI_MODEL", DEFAULT_MODEL)
+        if timeout is None:
+            try:
+                timeout = float(os.environ.get("AI_TIMEOUT_S", "") or
+                                DEFAULT_TIMEOUT_S)
+            except ValueError:
+                timeout = DEFAULT_TIMEOUT_S
+        self.timeout = max(1.0, min(float(timeout), 300.0))
+        effort = (reasoning_effort if reasoning_effort is not None
+                  else os.environ.get("AI_REASONING_EFFORT", ""))
+        effort = str(effort).strip().lower()
+        self.reasoning_effort = effort if effort in _REASONING_EFFORTS else ""
 
     @property
     def configured(self):
@@ -182,8 +199,12 @@ class LLMClient:
 
     def chat(self, system, user, max_tokens=900, temperature=0.2,
              timeout=None):
+        try:
+            max_tokens = max(1, min(int(max_tokens), MAX_TOKENS_CAP))
+        except (TypeError, ValueError):
+            max_tokens = 900
         url = f"{self.api_url}/chat/completions"
-        payload = json.dumps({
+        body = {
             "model": self.model,
             "messages": [
                 {"role": "system", "content": system},
@@ -191,15 +212,26 @@ class LLMClient:
             ],
             "max_tokens": max_tokens,
             "temperature": temperature,
-        }).encode()
+        }
+        if getattr(self, "reasoning_effort", ""):
+            body["reasoning_effort"] = self.reasoning_effort
+        payload = json.dumps(body).encode()
         req = urllib.request.Request(
             url, data=payload,
             headers={"Content-Type": "application/json",
                      "Authorization": f"Bearer {self.api_key}"},
         )
-        with urllib.request.urlopen(req, timeout=timeout or 120) as resp:
+        effective_timeout = timeout or getattr(
+            self, "timeout", DEFAULT_TIMEOUT_S)
+        with urllib.request.urlopen(req, timeout=effective_timeout) as resp:
             data = json.load(resp)
-        return data["choices"][0]["message"]["content"]
+        try:
+            content = data["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError) as exc:
+            raise ValueError("LLM response has no message content") from exc
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("LLM response content is empty")
+        return content
 
 
 class MockLLMClient(LLMClient):
