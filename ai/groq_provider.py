@@ -8,9 +8,9 @@ Provider abstraction over :mod:`ai_layer`:
   so a deploy-time secret is honored without import-order tricks.
 - :func:`make_llm_client` — factory: Groq when ``BRAIMSEC_GROQ_API_KEY``
   is set, otherwise the generic ``AI_API_URL`` / ``AI_API_KEY`` pair
-  (any OpenAI-compatible endpoint). With nothing configured the client
-  reports ``configured == False`` and callers answer 503 — fail-closed,
-  never a fabricated suggestion.
+  (any OpenAI-compatible endpoint, including Cloudflare Workers AI).
+  With nothing configured the client reports ``configured == False`` and
+  callers answer 503 — fail-closed, never a fabricated suggestion.
 - :func:`sanitize_text` — output hygiene for LLM-produced text before it
   is stored or rendered: strips script/style/iframe/object/embed/form
   blocks and control characters, and caps length. Code angle brackets
@@ -55,6 +55,9 @@ class GroqClient(LLMClient):
         self.model = (model or os.environ.get("BRAIMSEC_GROQ_MODEL", "")
                       or DEFAULT_GROQ_MODEL)
         self.timeout = timeout
+        # Generic AI_REASONING_EFFORT belongs to the generic endpoint only;
+        # never leak provider-specific request fields into Groq calls.
+        self.reasoning_effort = ""
 
     @property
     def configured(self):
