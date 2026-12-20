@@ -1,0 +1,341 @@
+{
+  "description": "Hand-labeled planted-vulnerability corpus: each vulnerable sample contains exactly one documented flaw at sink_line; each safe sample is the hardened counterpart pattern. File-level scoring: a sample counts as detected if the tool reports >=1 finding in that file.",
+  "samples": [
+    {
+      "file": "safe_bcrypt.py",
+      "language": "python",
+      "label": "safe",
+      "category": "bcrypt",
+      "sink_line": null
+    },
+    {
+      "file": "safe_cmd.py",
+      "language": "python",
+      "label": "safe",
+      "category": "cmd",
+      "sink_line": null
+    },
+    {
+      "file": "safe_debug.py",
+      "language": "python",
+      "label": "safe",
+      "category": "debug",
+      "sink_line": null
+    },
+    {
+      "file": "safe_env_secret.py",
+      "language": "python",
+      "label": "safe",
+      "category": "env_secret",
+      "sink_line": null
+    },
+    {
+      "file": "safe_eval_startup.py",
+      "language": "python",
+      "label": "safe",
+      "category": "eval_startup",
+      "sink_line": null
+    },
+    {
+      "file": "safe_js_cmd.js",
+      "language": "javascript",
+      "label": "safe",
+      "category": "cmd",
+      "sink_line": null
+    },
+    {
+      "file": "safe_js_eval.js",
+      "language": "javascript",
+      "label": "safe",
+      "category": "eval",
+      "sink_line": null
+    },
+    {
+      "file": "safe_js_path.js",
+      "language": "javascript",
+      "label": "safe",
+      "category": "path",
+      "sink_line": null
+    },
+    {
+      "file": "safe_js_secret.js",
+      "language": "javascript",
+      "label": "safe",
+      "category": "secret",
+      "sink_line": null
+    },
+    {
+      "file": "safe_js_sqli.js",
+      "language": "javascript",
+      "label": "safe",
+      "category": "sqli",
+      "sink_line": null
+    },
+    {
+      "file": "safe_js_ssrf.js",
+      "language": "javascript",
+      "label": "safe",
+      "category": "ssrf",
+      "sink_line": null
+    },
+    {
+      "file": "safe_js_weak_crypto.js",
+      "language": "javascript",
+      "label": "safe",
+      "category": "weak_crypto",
+      "sink_line": null
+    },
+    {
+      "file": "safe_js_weak_random.js",
+      "language": "javascript",
+      "label": "safe",
+      "category": "weak_random",
+      "sink_line": null
+    },
+    {
+      "file": "safe_js_xss.js",
+      "language": "javascript",
+      "label": "safe",
+      "category": "xss",
+      "sink_line": null
+    },
+    {
+      "file": "safe_path.py",
+      "language": "python",
+      "label": "safe",
+      "category": "path",
+      "sink_line": null
+    },
+    {
+      "file": "safe_pickle.py",
+      "language": "python",
+      "label": "safe",
+      "category": "pickle",
+      "sink_line": null
+    },
+    {
+      "file": "safe_random.py",
+      "language": "python",
+      "label": "safe",
+      "category": "random",
+      "sink_line": null
+    },
+    {
+      "file": "safe_sqli.py",
+      "language": "python",
+      "label": "safe",
+      "category": "sqli",
+      "sink_line": null
+    },
+    {
+      "file": "safe_ssrf.py",
+      "language": "python",
+      "label": "safe",
+      "category": "ssrf",
+      "sink_line": null
+    },
+    {
+      "file": "safe_ts_cmd.ts",
+      "language": "typescript",
+      "label": "safe",
+      "category": "cmd",
+      "sink_line": null
+    },
+    {
+      "file": "safe_ts_sqli.ts",
+      "language": "typescript",
+      "label": "safe",
+      "category": "sqli",
+      "sink_line": null
+    },
+    {
+      "file": "safe_ts_xss.ts",
+      "language": "typescript",
+      "label": "safe",
+      "category": "xss",
+      "sink_line": null
+    },
+    {
+      "file": "safe_xss.py",
+      "language": "python",
+      "label": "safe",
+      "category": "xss",
+      "sink_line": null
+    },
+    {
+      "file": "safe_yaml.py",
+      "language": "python",
+      "label": "safe",
+      "category": "yaml",
+      "sink_line": null
+    },
+    {
+      "file": "vuln_cmd_injection.py",
+      "language": "python",
+      "label": "vulnerable",
+      "category": "cmd_injection",
+      "sink_line": 6
+    },
+    {
+      "file": "vuln_debug.py",
+      "language": "python",
+      "label": "vulnerable",
+      "category": "debug",
+      "sink_line": 5
+    },
+    {
+      "file": "vuln_eval.py",
+      "language": "python",
+      "label": "vulnerable",
+      "category": "eval",
+      "sink_line": 5
+    },
+    {
+      "file": "vuln_hardcoded_secret.py",
+      "language": "python",
+      "label": "vulnerable",
+      "category": "hardcoded_secret",
+      "sink_line": 2
+    },
+    {
+      "file": "vuln_js_cmd.js",
+      "language": "javascript",
+      "label": "vulnerable",
+      "category": "cmd",
+      "sink_line": 7
+    },
+    {
+      "file": "vuln_js_eval.js",
+      "language": "javascript",
+      "label": "vulnerable",
+      "category": "eval",
+      "sink_line": 6
+    },
+    {
+      "file": "vuln_js_path.js",
+      "language": "javascript",
+      "label": "vulnerable",
+      "category": "path",
+      "sink_line": 7
+    },
+    {
+      "file": "vuln_js_secret.js",
+      "language": "javascript",
+      "label": "vulnerable",
+      "category": "secret",
+      "sink_line": 2
+    },
+    {
+      "file": "vuln_js_sqli.js",
+      "language": "javascript",
+      "label": "vulnerable",
+      "category": "sqli",
+      "sink_line": 6
+    },
+    {
+      "file": "vuln_js_ssrf.js",
+      "language": "javascript",
+      "label": "vulnerable",
+      "category": "ssrf",
+      "sink_line": 6
+    },
+    {
+      "file": "vuln_js_weak_crypto.js",
+      "language": "javascript",
+      "label": "vulnerable",
+      "category": "weak_crypto",
+      "sink_line": 4
+    },
+    {
+      "file": "vuln_js_weak_random.js",
+      "language": "javascript",
+      "label": "vulnerable",
+      "category": "weak_random",
+      "sink_line": 3
+    },
+    {
+      "file": "vuln_js_xss.js",
+      "language": "javascript",
+      "label": "vulnerable",
+      "category": "xss",
+      "sink_line": 6
+    },
+    {
+      "file": "vuln_path_traversal.py",
+      "language": "python",
+      "label": "vulnerable",
+      "category": "path_traversal",
+      "sink_line": 5
+    },
+    {
+      "file": "vuln_pickle.py",
+      "language": "python",
+      "label": "vulnerable",
+      "category": "pickle",
+      "sink_line": 5
+    },
+    {
+      "file": "vuln_sqli.py",
+      "language": "python",
+      "label": "vulnerable",
+      "category": "sqli",
+      "sink_line": 5
+    },
+    {
+      "file": "vuln_ssrf.py",
+      "language": "python",
+      "label": "vulnerable",
+      "category": "ssrf",
+      "sink_line": 6
+    },
+    {
+      "file": "vuln_ts_cmd.ts",
+      "language": "typescript",
+      "label": "vulnerable",
+      "category": "cmd",
+      "sink_line": 7
+    },
+    {
+      "file": "vuln_ts_sqli.ts",
+      "language": "typescript",
+      "label": "vulnerable",
+      "category": "sqli",
+      "sink_line": 6
+    },
+    {
+      "file": "vuln_ts_xss.ts",
+      "language": "typescript",
+      "label": "vulnerable",
+      "category": "xss",
+      "sink_line": 6
+    },
+    {
+      "file": "vuln_weak_crypto.py",
+      "language": "python",
+      "label": "vulnerable",
+      "category": "weak_crypto",
+      "sink_line": 4
+    },
+    {
+      "file": "vuln_weak_random.py",
+      "language": "python",
+      "label": "vulnerable",
+      "category": "weak_random",
+      "sink_line": 4
+    },
+    {
+      "file": "vuln_xss.py",
+      "language": "python",
+      "label": "vulnerable",
+      "category": "xss",
+      "sink_line": 5
+    },
+    {
+      "file": "vuln_yaml.py",
+      "language": "python",
+      "label": "vulnerable",
+      "category": "yaml",
+      "sink_line": 5
+    }
+  ]
+}
