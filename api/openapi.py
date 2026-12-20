@@ -958,6 +958,79 @@ _doc("POST", "/api/analytics/login",
          "429": _err429(),
      })
 
+_doc("GET", "/dashboard/setup",
+     tag="Dashboard",
+     summary="Main-dashboard password setup page (HTML, Arabic)",
+     description=("One-time setup page: the owner chooses a password "
+                  "for the main dashboard (separate from the analytics "
+                  "password). The setup token arrives in the query "
+                  "string, is valid 30 minutes, and is consumed on "
+                  "success."),
+     auth="public", min_role=None, org_scope=False, rate_limit="30/minute",
+     params=[],
+     request_body=None,
+     responses={
+         "200": _resp("HTML setup page.",
+                      {"note": "text/html Arabic setup page"},
+                      content_type="text/html"),
+         "429": _err429(),
+     })
+
+_doc("POST", "/api/dashboard/setup",
+     tag="Dashboard",
+     summary="Set main-dashboard password (one-time token)",
+     description=("Sets the main-dashboard password (8+ chars, stored "
+                  "as a salted scrypt hash) using a one-time setup "
+                  "token. Resetting an existing password additionally "
+                  "requires the platform master key. Setting a "
+                  "password revokes all dashboard sessions."),
+     auth="public", min_role=None, org_scope=False, rate_limit="5/minute",
+     params=[],
+     request_body=_body(
+         "Setup token and chosen password.",
+         {"token": "<one-time-token>", "password": "<chosen-password>"}),
+     responses={
+         "200": _resp("Password set.", {"ok": True}),
+         "400": _err400("password too short"),
+         "401": _err401(),
+         "409": _resp("Password already set; master key required.",
+                      {"detail": "already set"}),
+         "429": _err429(),
+     })
+
+_doc("POST", "/api/dashboard/login",
+     tag="Dashboard",
+     summary="Main-dashboard password login",
+     description=("Verifies the main-dashboard password and returns a "
+                  "short-lived (8 h) read-only session token for "
+                  "X-Dashboard-Session. The session may only GET the "
+                  "dashboard read allow-list (security overview and "
+                  "owner-org reads); every write still requires a "
+                  "real API key."),
+     auth="public", min_role=None, org_scope=False, rate_limit="5/minute",
+     params=[],
+     request_body=_body(
+         "Dashboard password.",
+         {"password": "<dashboard-password>"}),
+     responses={
+         "200": _resp("Session issued.", {"session": "<token>"}),
+         "401": _err401(),
+         "429": _err429(),
+     })
+
+_doc("POST", "/api/dashboard/logout",
+     tag="Dashboard",
+     summary="Revoke main-dashboard session",
+     description=("Revokes the caller's own X-Dashboard-Session token. "
+                  "Idempotent: unknown tokens still return ok."),
+     auth="public", min_role=None, org_scope=False, rate_limit="30/minute",
+     params=[],
+     request_body=None,
+     responses={
+         "200": _resp("Session revoked.", {"ok": True}),
+         "429": _err429(),
+     })
+
 _doc("GET", "/api/scans/{scan_id}/report.pdf",
      tag="Reports",
      summary="Scan PDF report",
