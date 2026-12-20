@@ -579,6 +579,26 @@ CREATE TABLE IF NOT EXISTS analytics_sessions (
     expires_at TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+-- Main-dashboard password login (api/dashboard_auth.py), separate from
+-- the analytics password above. Same storage rules: salted scrypt
+-- password hash, SHA-256 hashes of one-time setup tokens (30 min)
+-- and of read-only session tokens (8 h) — never plaintext secrets.
+CREATE TABLE IF NOT EXISTS dashboard_auth (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    password_hash TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dashboard_setup_tokens (
+    token_hash TEXT PRIMARY KEY,
+    expires_at TEXT NOT NULL,
+    used_at TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS dashboard_sessions (
+    token_hash TEXT PRIMARY KEY,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 """
 
 
