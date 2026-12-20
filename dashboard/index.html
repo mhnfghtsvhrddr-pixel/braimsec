@@ -480,6 +480,7 @@
     .sec-rescan-btn { flex: 1 1 auto; }
     .sec-proj-rescan .sec-rescan-btn { width: 100%; white-space: normal; }
   }
+  @media (max-width: 640px) { header { position: static; } details, section { scroll-margin-top: 12px; } }
 </style>
 </head>
 <body>
@@ -1301,7 +1302,7 @@ let currentScan = null, currentScanStatus = "", currentFilter = "", pollTimer = 
 let currentTriage = "", currentAssignee = "", teamMembers = [];
 
 const SEV_AR = { get error(){return t("sev.error")}, get warning(){return t("sev.warning")}, get note(){return t("sev.note")} };
-const STATUS_AR = { get queued(){return t("st.queued")}, get running(){return t("st.running")}, get done(){return t("st.done")}, get failed(){return t("st.failed")} };
+const STATUS_AR = { get queued(){return t("st.queued")}, get running(){return t("st.running")}, get done(){return t("st.done")}, get failed(){return t("st.failed")}, get completed(){return t("st.done")}, get cancelled(){return t("st.failed")} };
 const SUB_AR = { get active(){return t("sub.active")}, get trialing(){return t("sub.trialing")}, get past_due(){return t("sub.past_due")}, get canceled(){return t("sub.canceled")}, get expired(){return t("sub.expired")} };
 const ROLE_AR = { get viewer(){return t("role.viewer")}, get member(){return t("role.member")}, get admin(){return t("role.admin")}, get owner(){return t("role.owner")} };
 const VERDICT_AR = {
@@ -1465,6 +1466,12 @@ const I18N = {
   "secr.fix_none": "لا اقتراح إصلاح متاح بعد — ولّده بزر اقتراح الإصلاح بالذكاء الاصطناعي.",
   "secr.fix_no_diff": "لا يوجد diff قبل/بعد لهذا الاقتراح — لا نخترع واحداً؛ طبّق النص أعلاه يدوياً ثم أعد الفحص.",
   "secr.source": "المصدر",
+  "secr.src_rule_message": "وصف القاعدة",
+  "secr.src_safe_verification": "تحقق آمن",
+  "secr.src_ai_triage": "فرز الذكاء الاصطناعي",
+  "secr.src_ai_fix": "اقتراح ذكاء اصطناعي",
+  "secr.src_ai_fix_cached": "اقتراح ذكاء اصطناعي مخزّن",
+  "secr.src_generic_guidance": "إرشاد عام",
   "secr.tool_rule": "الأداة / القاعدة",
   "secr.location": "الملف والسطر والعمود",
   "secr.target": "الهدف",
@@ -2271,6 +2278,12 @@ const I18N = {
   "secr.fix_none": "No fix suggestion yet — generate one with the AI fix button.",
   "secr.fix_no_diff": "No before/after diff exists for this suggestion — we will not invent one; apply the text above manually, then rescan.",
   "secr.source": "Source",
+  "secr.src_rule_message": "rule description",
+  "secr.src_safe_verification": "safe verification",
+  "secr.src_ai_triage": "AI triage",
+  "secr.src_ai_fix": "AI suggestion",
+  "secr.src_ai_fix_cached": "stored AI suggestion",
+  "secr.src_generic_guidance": "general guidance",
   "secr.tool_rule": "Tool / rule",
   "secr.location": "File, line and column",
   "secr.target": "Target",
@@ -3445,7 +3458,7 @@ function secPick(obj, arKey, enKey) {
 
 function secSrcChip(source) {
   return source
-    ? `<span class="sec-src">${t("secr.source")}: ${esc(source)}</span>` : "";
+    ? `<span class="sec-src">${t("secr.source")}: ${esc((I18N[LANG] || {})["secr.src_" + source] || source)}</span>` : "";
 }
 
 function renderSecFinding(f) {
