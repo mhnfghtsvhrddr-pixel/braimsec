@@ -6378,6 +6378,7 @@ font-size:13px;cursor:pointer}
 #errbox{display:none;border-color:#8a5a2b;background:#241a10}
 #draftbox{display:none;border-color:#4f6df5}
 .num{direction:ltr;unicode-bidi:isolate}
+@media(max-width:640px){body{padding:28px 16px}h1{font-size:25px;line-height:1.3;margin:0 0 12px;padding-inline-end:76px;box-sizing:border-box}form{gap:10px;margin:16px 0}input{flex:1 1 100%;min-height:54px;padding:14px 16px;font-size:16px}button{min-height:48px}form>button{flex:1 1 100%;width:100%;min-height:56px;font-size:17px;font-weight:700}.btn2{min-height:48px}#lang-btn{min-height:44px}#steps{margin:14px 0}}
 </style></head><body>
 <button id="lang-btn">عربي</button>
 <main>
