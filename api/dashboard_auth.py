@@ -37,6 +37,7 @@ _SCRYPT = {"n": 16384, "r": 8, "p": 1, "dklen": 32}
 # password), and every non-GET method.
 READ_EXACT = frozenset({
     "/api/security/overview",
+    "/api/security/findings",
     "/api/scans",
     "/api/trends",
     "/api/projects",
