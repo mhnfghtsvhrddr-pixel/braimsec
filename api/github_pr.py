@@ -8,7 +8,8 @@ spamming the thread.
 
 Posting needs a GitHub PAT registered on the repo (``github_token``,
 write-only, Fernet-encrypted in ``vcs_repos.github_token_enc`` — see
-``vcs.validate_github_token``). The token is used solely for the
+``vcs.validate_github_token``) or an OAuth account connection
+(``vcs_oauth.connection_token``). The token is used solely for the
 Comments API; cloning always uses the public repo URL.
 
 ``urlopen`` is imported as a module-level name (``from urllib.request
@@ -185,9 +186,9 @@ def _maybe_post_pr_comment(scan_id: str) -> dict:
         if not repo:
             return {"posted": False, "reason": "repo gone"}
         repo = dict(repo)
+        if repo["provider"] != "github":
+            return {"posted": False, "reason": "not a github repo"}
         enc = repo.get("github_token_enc")
-        if not enc:
-            return {"posted": False, "reason": "no github token"}
         scan = db.execute("SELECT * FROM scans WHERE id=?",
                           (scan_id,)).fetchone()
         if not scan:
@@ -210,13 +211,20 @@ def _maybe_post_pr_comment(scan_id: str) -> dict:
     finally:
         db.close()
 
-    from vcs import decrypt_secret  # noqa: E402  (deferred: import graph)
-    try:
-        token = decrypt_secret(enc)
-    except Exception:  # noqa: BLE001 - corrupt row must not kill the scan
-        log.warning("github_pr: stored token undecryptable for repo %s",
-                    pr["repo_id"])
-        return {"posted": False, "reason": "token undecryptable"}
+    token = None
+    if enc:
+        from vcs import decrypt_secret  # noqa: E402  (deferred: import graph)
+        try:
+            token = decrypt_secret(enc)
+        except Exception:  # noqa: BLE001 - corrupt row must not kill the scan
+            log.warning("github_pr: stored token undecryptable for repo %s",
+                        pr["repo_id"])
+            return {"posted": False, "reason": "token undecryptable"}
+    if not token:
+        from vcs_oauth import connection_token  # noqa: E402
+        token = connection_token(repo["org_id"], "github")
+    if not token:
+        return {"posted": False, "reason": "no github token"}
 
     if scan["status"] == "failed":
         markdown = build_pr_comment(repo["full_name"], pr["pr_number"],
