@@ -990,6 +990,217 @@ def scan_diff(request: Request, scan_id: str, against: str):
     }
 
 
+@app.get("/api/security/overview")
+@limiter.limit("60/minute")
+def security_overview(request: Request, trend_limit: int = 12):
+    """Integrated security dashboard data for the caller's scope.
+
+    One payload for the dashboard's security tab: per project/target the
+    latest completed scan with severity counters folded to
+    critical/high/medium/low (same mapping as certificates/scan badge:
+    error->critical, warning->high, note/info/low->low, medium stays),
+    the change against the previous completed scan of the same
+    project/target (new/fixed/persisting by the stable finding
+    fingerprint tool|rule_id|file|message — line/column insensitive,
+    the same identity as diff/trends/alerting), honest fix status
+    derived from that comparison plus the real triage states recorded
+    on the latest scan's findings, a chronological trend of the last
+    ``trend_limit`` completed scans, and the most recent scans in any
+    status. Org-scoped like every scan surface; project-scoped keys
+    see only their project; the master key sees the owner org (the
+    existing visibility model — never another customer's org).
+    Viewers may read. No counters are invented: a project with no
+    completed scan reports ``latest_scan: null`` and no changes.
+    """
+    from scheduler import finding_fingerprint  # noqa: E402
+    if trend_limit < 1 or trend_limit > 50:
+        raise HTTPException(400, "trend_limit: 1..50")
+    db = get_db()
+    pred, params = _scan_scope(request, "s")
+    scans = [dict(r) for r in db.execute(
+        "SELECT s.id, s.org_id, s.project_id, s.target_name, s.status,"
+        " s.created_at, s.finished_at, s.total_findings"
+        f" FROM scans s WHERE {pred}"
+        " ORDER BY s.created_at DESC, s.id DESC", params).fetchall()]
+    key_pid = getattr(request.state, "project_id", None)
+    pq = "SELECT id, name FROM projects WHERE org_id=?"
+    pparams = [request.state.org_id]
+    if key_pid:
+        pq += " AND id=?"
+        pparams.append(key_pid)
+    projects = [dict(r) for r in db.execute(
+        pq + " ORDER BY name", pparams).fetchall()]
+    proj_names = {p["id"]: p["name"] for p in projects}
+
+    # Group scans by (project, target): a project scanned under two
+    # target names is two rows, never a silent merge of codebases.
+    groups: dict[tuple, dict] = {}
+    for s in scans:  # newest first
+        key = (s["project_id"] or "", s["target_name"] or "")
+        g = groups.setdefault(key, {
+            "project_id": s["project_id"],
+            "project_name": proj_names.get(s["project_id"]),
+            "target_name": s["target_name"],
+            "scan_count": 0, "done_count": 0, "done": [],
+            "latest_any": s,
+        })
+        g["scan_count"] += 1
+        if s["status"] == "done":
+            g["done_count"] += 1
+            if len(g["done"]) < 2:
+                g["done"].append(s)
+    # Registered projects with no scans yet still appear (honest empty).
+    seen_pids = {k[0] for k in groups if k[0]}
+    for p in projects:
+        if p["id"] not in seen_pids:
+            groups[(p["id"], "")] = {
+                "project_id": p["id"], "project_name": p["name"],
+                "target_name": None, "scan_count": 0, "done_count": 0,
+                "done": [], "latest_any": None,
+            }
+
+    done_scans = [s for s in scans if s["status"] == "done"]
+    trend_scans = list(reversed(done_scans[:trend_limit]))
+    recent_scans = scans[:20]
+    # Findings only for the scans this payload actually describes.
+    need_ids = {s["id"] for g in groups.values() for s in g["done"]}
+    need_ids |= {s["id"] for s in trend_scans}
+    need_ids |= {s["id"] for s in recent_scans if s["status"] == "done"}
+    findings_by_scan: dict[str, list] = {sid: [] for sid in need_ids}
+    triage_by_scan: dict[str, dict] = {}
+    if need_ids:
+        marks = ",".join("?" * len(need_ids))
+        for r in db.execute(
+                "SELECT f.scan_id, f.tool, f.rule_id, f.severity,"
+                " f.message, f.file, f.line,"
+                " COALESCE(t.status,'open') AS triage_status"
+                " FROM findings f LEFT JOIN finding_triage t"
+                " ON t.finding_id=f.id"
+                f" WHERE f.scan_id IN ({marks})",
+                sorted(need_ids)).fetchall():
+            findings_by_scan[r["scan_id"]].append(dict(r))
+    db.close()
+
+    def _counts(rows):
+        raw: dict[str, int] = {}
+        for f in rows:
+            sev = (f.get("severity") or "note").lower()
+            raw[sev] = raw.get(sev, 0) + 1
+        return certmod.fold_counts(raw)
+
+    def _scan_view(s):
+        if s is None:
+            return None
+        rows = findings_by_scan.get(s["id"], [])
+        return {
+            "id": s["id"], "status": s["status"],
+            "target_name": s["target_name"],
+            "project_id": s["project_id"],
+            "created_at": s["created_at"],
+            "finished_at": s["finished_at"],
+            "total": len(rows) if s["status"] == "done"
+                     else (s["total_findings"] or 0),
+            "by_severity": _counts(rows) if s["status"] == "done"
+                           else None,
+        }
+
+    def _fp_map(rows):
+        seen = {}
+        for f in rows:  # first occurrence wins — deterministic
+            seen.setdefault(finding_fingerprint(
+                f["tool"], f["rule_id"], f["file"], f["message"]), f)
+        return seen
+
+    out_projects = []
+    totals = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+    agg = {"new": 0, "fixed": 0, "persisting": 0, "compared": 0}
+    triage_totals = {st: 0 for st in TRIAGE_STATUSES}
+    for g in groups.values():
+        latest = g["done"][0] if g["done"] else None
+        previous = g["done"][1] if len(g["done"]) > 1 else None
+        changes = None
+        fix_state = "insufficient"
+        triage = None
+        if latest is not None:
+            rows = findings_by_scan.get(latest["id"], [])
+            for sev, n in _counts(rows).items():
+                totals[sev] += n
+            triage = {st: 0 for st in TRIAGE_STATUSES}
+            for f in rows:
+                st = f.get("triage_status") or "open"
+                if st in triage:
+                    triage[st] += 1
+                    triage_totals[st] += 1
+            if not rows:
+                fix_state = "clean"
+            if previous is not None:
+                new_map = _fp_map(rows)
+                old_map = _fp_map(findings_by_scan.get(previous["id"], []))
+                new_only = [new_map[k] for k in new_map if k not in old_map]
+                fixed_only = [old_map[k] for k in old_map
+                              if k not in new_map]
+                persisting = [new_map[k] for k in new_map if k in old_map]
+                old_total = len(findings_by_scan.get(previous["id"], []))
+                changes = {
+                    "new": len(new_only), "fixed": len(fixed_only),
+                    "persisting": len(persisting),
+                    "fix_rate": round(len(fixed_only) / old_total, 3)
+                                if old_total else 0.0,
+                    "new_by_severity": _counts(new_only),
+                    "fixed_by_severity": _counts(fixed_only),
+                    "previous_scan_id": previous["id"],
+                    "previous_created_at": previous["created_at"],
+                }
+                agg["new"] += len(new_only)
+                agg["fixed"] += len(fixed_only)
+                agg["persisting"] += len(persisting)
+                agg["compared"] += 1
+                if rows:
+                    delta = len(rows) - old_total
+                    fix_state = ("improving" if delta < 0 else
+                                 "worsening" if delta > 0 else "stable")
+        out_projects.append({
+            "project_id": g["project_id"],
+            "project_name": g["project_name"],
+            "target_name": g["target_name"],
+            "scan_count": g["scan_count"],
+            "done_count": g["done_count"],
+            "latest_scan": _scan_view(latest),
+            "latest_any_scan": _scan_view(g["latest_any"]),
+            "changes": changes,
+            "fix_state": fix_state,
+            "triage": triage,
+        })
+    # Busiest risk first: critical, then high, then total; empty last.
+    def _risk(p):
+        sev = (p["latest_scan"] or {}).get("by_severity") or {}
+        return (-sev.get("critical", 0), -sev.get("high", 0),
+                -sum(sev.values()),
+                (p["project_name"] or p["target_name"] or ""))
+    out_projects.sort(key=_risk)
+
+    return {
+        "generated_at": now(),
+        "summary": {
+            "projects": len(out_projects),
+            "scans_total": len(scans),
+            "scans_done": len(done_scans),
+            "latest_scan_at": scans[0]["created_at"] if scans else None,
+            "open_findings": sum(totals.values()),
+            "by_severity": totals,
+            "changes": {
+                "new": agg["new"], "fixed": agg["fixed"],
+                "persisting": agg["persisting"],
+                "compared_projects": agg["compared"],
+            },
+            "triage": triage_totals,
+        },
+        "projects": out_projects,
+        "trend": [_scan_view(s) for s in trend_scans],
+        "recent_scans": [_scan_view(s) for s in recent_scans],
+    }
+
+
 @app.post("/api/scans/{scan_id}/ai-review")
 @limiter.limit("30/minute")  # LLM calls are expensive — stricter budget
 def start_ai_review(request: Request, scan_id: str, background_tasks: BackgroundTasks):
