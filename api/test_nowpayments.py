@@ -111,15 +111,15 @@ verdict2, _ = npay.fulfill_ipn(payload)
 check("second fulfill is duplicate", verdict2 == "duplicate")
 check("already_fulfilled true", npay.already_fulfilled("pay-001"))
 
-# advanced -> team mapping
+# advanced mapping
 org2 = create_org("big-customer@example.com")
 ensure_subscription(org2)
 payload2 = ipn(payment_id="pay-002", price_amount=120,
                order_id=npay.make_order_id("advanced", "monthly", org2))
 v3, i3 = npay.fulfill_ipn(payload2)
-check("advanced maps to team",
-      v3 == "fulfilled" and i3["plan"] == "team"
-      and get_subscription(org2)["plan_id"] == "team")
+check("advanced maps to advanced",
+      v3 == "fulfilled" and i3["plan"] == "advanced"
+      and get_subscription(org2)["plan_id"] == "advanced")
 
 # catalog sanity: every entry has a positive price
 check("catalog all priced",
