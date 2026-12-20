@@ -380,13 +380,23 @@ _doc("GET", "/api/security/overview",
      request_body=None,
      responses={
          "200": _resp("Security overview for the caller's scope.",
-                      {"summary": {"projects": 2, "scans_total": 5,
-                                   "scans_done": 4,
+                      {"summary": {"projects": 2, "targets": 2,
+                                   "scans_total": 5,
+                                   "scans_done": 4, "scans_running": 1,
+                                   "scans_waiting": 0, "scans_failed": 0,
                                    "open_findings": 7,
                                    "by_severity": {"critical": 2,
                                                    "high": 3,
                                                    "medium": 1,
                                                    "low": 1},
+                                   "severity_percent": {"critical": 28.57,
+                                                        "high": 42.86,
+                                                        "medium": 14.29,
+                                                        "low": 14.29},
+                                   "open_by_severity": {"critical": 2,
+                                                        "high": 2,
+                                                        "medium": 1,
+                                                        "low": 1},
                                    "changes": {"new": 1, "fixed": 3,
                                                "persisting": 4,
                                                "compared_projects": 1}},
@@ -405,6 +415,131 @@ _doc("GET", "/api/security/overview",
          "401": _err401(),
          "422": _err422(),
          "429": _err429(),
+     })
+
+_doc("GET", "/api/security/findings",
+     tag="Scans",
+     summary="Enriched security findings",
+     description=("Findings for the rich security report, each enriched "
+                  "with severity_folded (critical|high|medium|low), a "
+                  "cause, safe-verification reproduction steps (own "
+                  "code only, never exploitation instructions), and a "
+                  "fix — every block labeled with its source "
+                  "(ai_triage|ai_fix|ai_fix_cached|rule_message|"
+                  "generic_guidance|safe_verification). Without scan_id "
+                  "it returns the latest completed scan of every "
+                  "project/target group, the same grouping the security "
+                  "overview counts, so summaries reconcile; with "
+                  "scan_id, that scan only. severity filters on the "
+                  "folded severity, triage_status on the triage state; "
+                  "the summary always describes the full selected set "
+                  "before filters (filtered_total is the returned list "
+                  "size). Open means triage open or in_progress. Sorted "
+                  "by severity descending, then file/line. Viewers may "
+                  "read; project-scoped keys see only their project."),
+     auth="key", min_role="viewer", org_scope=False, rate_limit="60/minute",
+     params=[
+         _param("scan_id", "query", "string",
+                "Restrict to one scan (default: latest completed scan "
+                "per project/target).", False, example="a1b2c3d4e5f6"),
+         _param("severity", "query", "string",
+                "Filter by folded severity.", False, example="critical",
+                enum=["critical", "high", "medium", "low"]),
+         _param("triage_status", "query", "string",
+                "Filter by triage status.", False, example="open",
+                enum=["open", "in_progress", "false_positive", "fixed",
+                      "accepted_risk"]),
+     ],
+     request_body=None,
+     responses={
+         "200": _resp("Enriched findings with summary counters.",
+                      {"generated_at": "2026-10-01T12:00:00+00:00",
+                       "scan_ids": ["b2c3d4e5f6a7"],
+                       "summary": {"total": 3, "filtered_total": 3,
+                                   "by_severity": {"critical": 1,
+                                                   "high": 1,
+                                                   "medium": 1,
+                                                   "low": 0},
+                                   "by_triage": {"open": 2,
+                                                 "in_progress": 1,
+                                                 "false_positive": 0,
+                                                 "fixed": 0,
+                                                 "accepted_risk": 0},
+                                   "open_by_severity": {"critical": 1,
+                                                        "high": 1,
+                                                        "medium": 1,
+                                                        "low": 0}},
+                       "findings": [{"id": 42, "scan_id": "b2c3d4e5f6a7",
+                                     "target_name": "api",
+                                     "project_id": "p_1234abcd",
+                                     "tool": "semgrep",
+                                     "rule_id": "braimsec-python-sqli",
+                                     "severity": "error",
+                                     "severity_folded": "critical",
+                                     "file": "app/db.py", "line": 87,
+                                     "triage_status": "open",
+                                     "cause": {"text_ar": "...",
+                                               "text_en": "...",
+                                               "source": "rule_message"},
+                                     "reproduction": {
+                                         "steps_ar": ["..."],
+                                         "steps_en": ["..."],
+                                         "source":
+                                         "safe_verification"},
+                                     "fix": {"text_ar": "...",
+                                             "text_en": "...",
+                                             "diff": None,
+                                             "source":
+                                             "generic_guidance",
+                                             "confidence": None,
+                                             "caveats": None,
+                                             "checks": {},
+                                             "generated_at": None}}]}),
+         "400": _err400("severity: one of ('critical', 'high', "
+                        "'medium', 'low')"),
+         "401": _err401(),
+         "404": _err404(),
+         "422": _err422(),
+         "429": _err429(),
+     })
+
+_doc("POST", "/api/scans/{scan_id}/rescan",
+     tag="Scans",
+     summary="Rescan the same target",
+     description=("Queue a fresh scan of the same target as an existing "
+                  "scan, under the same target_name/project (baseline = "
+                  "the source scan when it completed). If the source "
+                  "sources still exist on disk they are scanned again; "
+                  "else, when the source came from a still-enabled VCS "
+                  "repo of the same org, the branch head is cloned in "
+                  "the background and scanned. Consumes one scan of "
+                  "quota. 409 with existing_scan_id when a scan for the "
+                  "same org+project+target is already queued/running; "
+                  "409 sources_unavailable when the sources were "
+                  "deleted after the scan (zero-retention) and no "
+                  "enabled repo can re-clone them — re-upload the code "
+                  "or reconnect the repository."),
+     auth="key", min_role="member", org_scope=False, rate_limit="60/minute",
+     params=[_param("scan_id", "path", "string", "Source scan id.", True,
+                    example="a1b2c3d4e5f6")],
+     request_body=None,
+     responses={
+         "200": _resp("Rescan queued.",
+                      {"scan_id": "b2c3d4e5f6a7", "status": "queued",
+                       "rescan_of": "a1b2c3d4e5f6"}),
+         "401": _err401(),
+         "402": _err402(),
+         "403": _err403(),
+         "404": _err404(),
+         "409": _resp("Already scanning this target, or sources gone.",
+                      {"detail": "A scan for this target is already "
+                                 "queued or running; wait for it to "
+                                 "finish before rescanning.",
+                       "code": "rescan_in_progress",
+                       "existing_scan_id": "c3d4e5f6a7b8"}),
+         "422": _err422(),
+         "429": _err429(),
+         "503": _err503("Scan queue unavailable, try again shortly."),
      })
 
 _doc("POST", "/api/scans/{scan_id}/ai-review",
