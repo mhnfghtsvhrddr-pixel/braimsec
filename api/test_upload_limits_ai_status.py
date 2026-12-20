@@ -116,3 +116,21 @@ def test_ai_status_configured_never_leaks_key(monkeypatch):
     assert body["provider"] == "groq"
     assert body["fix_suggestions"] is True
     assert "test-only-fake-key-value" not in r.text
+
+
+def test_ai_status_cloudflare_never_leaks_token_or_account(monkeypatch):
+    monkeypatch.delenv("BRAIMSEC_GROQ_API_KEY", raising=False)
+    monkeypatch.setenv(
+        "AI_API_URL",
+        "https://api.cloudflare.com/client/v4/accounts/"
+        "test-account-id/ai/v1")
+    monkeypatch.setenv("AI_API_KEY", "test-only-cloudflare-token")
+    monkeypatch.setenv("AI_MODEL", "@cf/openai/gpt-oss-120b")
+    r = client.get("/api/ai/status", headers=HEADERS)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["configured"] is True
+    assert body["provider"] == "cloudflare-workers-ai"
+    assert body["fix_suggestions"] is True
+    assert "test-only-cloudflare-token" not in r.text
+    assert "test-account-id" not in r.text
