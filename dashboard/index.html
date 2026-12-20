@@ -515,6 +515,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ if(_resetToken) openAuthModa
 </script>
 
 <nav>
+  <button id="nav-security" data-i18n="nav.security" onclick="showView('security')">🛡️ الأمن</button>
   <button id="nav-scans" class="active" data-i18n="nav.scans" onclick="showView('scans')">📋 الفحوصات</button>
   <button id="nav-trends" data-i18n="nav.trends" onclick="showView('trends')">📈 التطور</button>
   <button id="nav-sched" data-i18n="nav.sched" onclick="showView('sched')">⏰ الجدولة</button>
@@ -848,6 +849,14 @@ document.addEventListener('DOMContentLoaded', ()=>{ if(_resetToken) openAuthModa
     </div>
     <p style="color:var(--muted);font-size:0.9rem;margin:0 0 1rem" data-i18n="seccerts.desc">شهادات الفحص النظيف الصادرة لمنظمتك — شارك رابط التحقق أو انسخ كود الشارة لموقعك.</p>
     <div id="seccerts-wrap"></div>
+  </section>
+  <section id="view-security" hidden>
+    <div class="toolbar">
+      <h2 data-i18n="sec.title">🛡️ لوحة التحكم الأمنية</h2>
+      <button class="btn-ghost" data-i18n="cmn.refresh" onclick="loadSecurityOverview()">↻ تحديث</button>
+    </div>
+    <p style="color:var(--muted);font-size:0.9rem;margin:0 0 1rem" data-i18n="sec.desc">مشاريعك وآخر فحص لكل واحد، الثغرات حسب الخطورة، حالة الإصلاح، والتغيرات بين آخر فحصين — كلها من بيانات فحوصاتك الفعلية.</p>
+    <div id="sec-wrap"></div>
   </section>
 </main>
 
@@ -1198,6 +1207,42 @@ const I18N = {
   "hdr.tagline": "منصة فحص الثغرات الأمنية للمؤسسات",
   "hdr.wizard_title": "إعادة معالج البداية",
   "hdr.login_title": "👤 دخول",
+  "nav.security": "🛡️ الأمن",
+  "sec.title": "🛡️ لوحة التحكم الأمنية",
+  "sec.desc": "مشاريعك وآخر فحص لكل واحد، الثغرات حسب الخطورة، حالة الإصلاح، والتغيرات بين آخر فحصين — كلها من بيانات فحوصاتك الفعلية.",
+  "sec.empty": "لا فحوصات بعد — شغّل أول فحص من تبويب الفحوصات وستظهر هنا مشاريعك وعدّادات الثغرات والتغيرات.",
+  "sec.critical": "حرجة",
+  "sec.high": "عالية",
+  "sec.medium": "متوسطة",
+  "sec.low": "منخفضة",
+  "sec.open": "ثغرات مفتوحة (آخر فحص لكل مشروع)",
+  "sec.projects": "المشاريع / الأهداف",
+  "sec.scans_done": "فحوصات مكتملة",
+  "sec.changes": "التغيرات بين آخر فحصين",
+  "sec.new": "جديد",
+  "sec.fixed": "مُصلح",
+  "sec.persisting": "باقٍ",
+  "sec.fix_rate": "نسبة الإصلاح",
+  "sec.trend": "اتجاه الثغرات — آخر الفحوصات المكتملة",
+  "sec.trend_none": "لا فحوصات مكتملة بعد لرسم الاتجاه.",
+  "sec.recent": "آخر الفحوصات",
+  "sec.th_project": "المشروع / الهدف",
+  "sec.th_last": "آخر فحص مكتمل",
+  "sec.th_total": "الإجمالي",
+  "sec.th_fix": "حالة الإصلاح",
+  "sec.th_triage": "الفرز",
+  "sec.no_done": "لا فحص مكتمل بعد",
+  "sec.no_compare": "لا فحص سابق للمقارنة",
+  "sec.state_improving": "📉 يتحسّن",
+  "sec.state_worsening": "📈 يسوء",
+  "sec.state_stable": "➖ ثابت",
+  "sec.state_clean": "✅ نظيف",
+  "sec.state_insufficient": "⏳ بانتظار فحصين للمقارنة",
+  "sec.triage_open": "مفتوح",
+  "sec.triage_in_progress": "قيد الإصلاح",
+  "sec.triage_fixed": "مُصلح يدوياً",
+  "sec.triage_false_positive": "إيجابي كاذب",
+  "sec.triage_accepted_risk": "مخاطرة مقبولة",
   "nav.scans": "📋 الفحوصات",
   "nav.trends": "📈 التطور",
   "nav.sched": "⏰ الجدولة",
@@ -1878,6 +1923,42 @@ const I18N = {
   "hdr.tagline": "Enterprise vulnerability scanning platform",
   "hdr.wizard_title": "Restart the setup wizard",
   "hdr.login_title": "👤 Sign in",
+  "nav.security": "🛡️ Security",
+  "sec.title": "🛡️ Security dashboard",
+  "sec.desc": "Your projects with the latest scan for each, findings by severity, fix status, and changes between the last two scans — all from your real scan data.",
+  "sec.empty": "No scans yet — run your first scan from the Scans tab and your projects, counters and changes will appear here.",
+  "sec.critical": "Critical",
+  "sec.high": "High",
+  "sec.medium": "Medium",
+  "sec.low": "Low",
+  "sec.open": "Open findings (latest scan per project)",
+  "sec.projects": "Projects / targets",
+  "sec.scans_done": "Completed scans",
+  "sec.changes": "Changes between the last two scans",
+  "sec.new": "New",
+  "sec.fixed": "Fixed",
+  "sec.persisting": "Persisting",
+  "sec.fix_rate": "Fix rate",
+  "sec.trend": "Findings trend — latest completed scans",
+  "sec.trend_none": "No completed scans yet to chart.",
+  "sec.recent": "Recent scans",
+  "sec.th_project": "Project / target",
+  "sec.th_last": "Latest completed scan",
+  "sec.th_total": "Total",
+  "sec.th_fix": "Fix status",
+  "sec.th_triage": "Triage",
+  "sec.no_done": "No completed scan yet",
+  "sec.no_compare": "No previous scan to compare",
+  "sec.state_improving": "📉 Improving",
+  "sec.state_worsening": "📈 Worsening",
+  "sec.state_stable": "➖ Stable",
+  "sec.state_clean": "✅ Clean",
+  "sec.state_insufficient": "⏳ Needs two scans to compare",
+  "sec.triage_open": "Open",
+  "sec.triage_in_progress": "In progress",
+  "sec.triage_fixed": "Marked fixed",
+  "sec.triage_false_positive": "False positive",
+  "sec.triage_accepted_risk": "Accepted risk",
   "nav.scans": "📋 Scans",
   "nav.trends": "📈 Trends",
   "nav.sched": "⏰ Schedules",
@@ -2587,7 +2668,7 @@ document.addEventListener("DOMContentLoaded", applyI18n);
 let curView = "scans";
 function showView(name) {
   curView = name;
-  ["scans", "trends", "sched", "reports", "vcs", "billing", "keys", "leads", "seccerts"].forEach(v => {
+  ["security", "scans", "trends", "sched", "reports", "vcs", "billing", "keys", "leads", "seccerts"].forEach(v => {
     document.getElementById("nav-" + v).classList.toggle("active", v === name);
   });
   document.getElementById("view-scans").hidden = name !== "scans";
@@ -2600,7 +2681,9 @@ function showView(name) {
   document.getElementById("view-keys").hidden = name !== "keys";
   document.getElementById("view-leads").hidden = name !== "leads";
   document.getElementById("view-seccerts").hidden = name !== "seccerts";
+  document.getElementById("view-security").hidden = name !== "security";
   clearInterval(pollTimer);
+  if (name === "security") loadSecurityOverview();
   if (name === "scans") loadScans();
   if (name === "trends") loadTrends();
   if (name === "sched") { loadSchedules(); loadAlertEmails(); loadAlertChannels(); loadNotifications(); loadCertDomains(); loadUptimeTargets(); loadStatusPages(); loadIncidents(); loadMaintenance(); loadDigestConfig(); }
@@ -2612,6 +2695,155 @@ function showView(name) {
   if (name === "seccerts") loadSecCerts();
 }
 
+
+/* ---------- لوحة التحكم الأمنية ---------- */
+const SEC_SEVS = ["critical", "high", "medium", "low"];
+const SEC_COLOR = { critical: "#f85149", high: "#fb923c", medium: "#d29922", low: "#58a6ff" };
+
+async function loadSecurityOverview() {
+  const wrap = document.getElementById("sec-wrap");
+  let data;
+  try { data = await api("/security/overview"); }
+  catch (e) { showErr("sec-wrap", e); return; }
+  if (!data.summary.scans_total && !data.projects.length) {
+    wrap.innerHTML = `<div class="empty"><div class="big">🛡️</div><p>${t("sec.empty")}</p></div>`;
+    return;
+  }
+  wrap.innerHTML =
+    renderSecCards(data.summary) +
+    renderSecTrend(data.trend) +
+    renderSecProjects(data.projects) +
+    renderSecRecent(data.recent_scans);
+}
+
+function renderSecCards(s) {
+  const sev = s.by_severity || {};
+  const card = (num, lbl, color) =>
+    `<div class="card"><div class="num" style="color:${color}">${num}</div><div class="lbl">${lbl}</div></div>`;
+  return `<div class="cards">` +
+    SEC_SEVS.map(k => card(sev[k] || 0, t("sec." + k), SEC_COLOR[k])).join("") +
+    card(s.open_findings, t("sec.open"), "var(--accent)") +
+    card(s.projects, t("sec.projects"), "var(--text)") +
+    card(s.scans_done, t("sec.scans_done"), "var(--text)") +
+    `</div>` +
+    `<div class="cards">` +
+    card("+" + s.changes.new, t("sec.changes") + " — " + t("sec.new"), "var(--amber)") +
+    card("−" + s.changes.fixed, t("sec.changes") + " — " + t("sec.fixed"), "var(--green)") +
+    card(s.changes.persisting, t("sec.changes") + " — " + t("sec.persisting"), "var(--muted)") +
+    `</div>`;
+}
+
+function renderSecTrend(points) {
+  let inner;
+  if (!points.length) {
+    inner = `<p style="color:var(--muted)">${t("sec.trend_none")}</p>`;
+  } else {
+    const W = 920, H = 260, PL = 46, PR = 14, PT = 14, PB = 32;
+    const maxV = Math.max(1, ...points.map(p => p.total));
+    const n = points.length;
+    const X = i => n === 1 ? W / 2 : PL + i * (W - PL - PR) / (n - 1);
+    const Y = v => PT + (H - PT - PB) * (1 - v / maxV);
+    let svg = "";
+    for (let g = 0; g <= 4; g++) {
+      const v = Math.round(maxV * g / 4), y = Y(v);
+      svg += `<line x1="${PL}" y1="${y}" x2="${W - PR}" y2="${y}" stroke="#2d3748" stroke-width="1"/>` +
+             `<text x="${PL - 6}" y="${y + 4}" fill="#8b949e" font-size="11" text-anchor="end">${v}</text>`;
+    }
+    let cum = points.map(() => 0);
+    for (const sev of SEC_SEVS.slice().reverse()) {
+      const top = points.map((p, i) => cum[i] + ((p.by_severity || {})[sev] || 0));
+      const dTop = top.map((v, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+      const dBot = cum.map((v, i) => `L${X(n - 1 - i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+      svg += `<path d="${dTop} ${dBot} Z" fill="${SEC_COLOR[sev]}" fill-opacity="0.55" stroke="none"/>`;
+      cum = top;
+    }
+    const line = points.map((p, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(p.total).toFixed(1)}`).join(" ");
+    svg += `<path d="${line}" fill="none" stroke="#22d3ee" stroke-width="2"/>`;
+    points.forEach((p, i) => {
+      svg += `<circle cx="${X(i).toFixed(1)}" cy="${Y(p.total).toFixed(1)}" r="3.5" fill="#22d3ee"><title>${esc(p.target_name || "")} — ${esc(fmtDT(p.created_at))}: ${p.total}</title></circle>`;
+    });
+    const every = Math.max(1, Math.ceil(n / 8));
+    points.forEach((p, i) => {
+      if (i % every === 0 || i === n - 1)
+        svg += `<text x="${X(i).toFixed(1)}" y="${H - 10}" fill="#8b949e" font-size="11" text-anchor="middle">${esc(fmtD(p.created_at))}</text>`;
+    });
+    const legend = SEC_SEVS.map(sev =>
+      `<span style="margin-inline-start:1rem"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:${SEC_COLOR[sev]}"></span> ${t("sec." + sev)}</span>`).join("");
+    inner = `<div dir="ltr"><svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="${esc(t("sec.trend"))}">${svg}</svg></div>` +
+            `<div style="color:var(--muted);font-size:0.85rem;margin-top:0.5rem">${legend}</div>`;
+  }
+  return `<div style="background:var(--bg2);border:1px solid var(--border);border-radius:14px;padding:1rem;margin-bottom:1.5rem">` +
+    `<h3 style="margin-bottom:0.8rem">${t("sec.trend")}</h3>${inner}</div>`;
+}
+
+function renderSecProjects(projects) {
+  if (!projects.length)
+    return `<div class="empty"><div class="big">🛡️</div><p>${t("sec.empty")}</p></div>`;
+  const rows = projects.map(p => {
+    const name = p.project_name || p.target_name || "—";
+    const sub = (p.project_name && p.target_name && p.project_name !== p.target_name)
+      ? `<div class="meta" dir="ltr" style="text-align:start">${esc(p.target_name)}</div>` : "";
+    const sev = (p.latest_scan || {}).by_severity || {};
+    const sevCells = SEC_SEVS.map(k =>
+      `<td style="color:${SEC_COLOR[k]}"><b>${p.latest_scan ? (sev[k] || 0) : "—"}</b></td>`).join("");
+    const last = p.latest_scan
+      ? `${esc(fmtDT(p.latest_scan.created_at))}<div class="meta">${p.done_count} ${t("sec.scans_done")}</div>`
+      : `<span style="color:var(--muted)">${t("sec.no_done")}</span>`;
+    let changes;
+    if (p.changes) {
+      const pct = Math.round((p.changes.fix_rate || 0) * 100);
+      changes = `<span style="color:var(--amber)">+${p.changes.new} ${t("sec.new")}</span> · ` +
+        `<span style="color:var(--green)">−${p.changes.fixed} ${t("sec.fixed")}</span> · ` +
+        `${p.changes.persisting} ${t("sec.persisting")}` +
+        `<div class="meta">${t("sec.fix_rate")}: ${pct}%</div>`;
+    } else {
+      changes = `<span style="color:var(--muted)">${t("sec.no_compare")}</span>`;
+    }
+    let triage = "—";
+    if (p.triage) {
+      const parts = Object.keys(p.triage)
+        .filter(k => p.triage[k] > 0)
+        .map(k => `${t("sec.triage_" + k)}: ${p.triage[k]}`);
+      triage = parts.length ? esc(parts.join(" · ")) : "—";
+    }
+    return `<tr>
+      <td><b>${esc(name)}</b>${sub}</td>
+      <td>${last}</td>
+      <td><b>${p.latest_scan ? p.latest_scan.total : "—"}</b></td>
+      ${sevCells}
+      <td>${t("sec.state_" + p.fix_state)}</td>
+      <td>${changes}</td>
+      <td>${triage}</td>
+    </tr>`;
+  }).join("");
+  return `<div style="overflow-x:auto;margin-bottom:1.5rem"><table><thead><tr>` +
+    `<th>${t("sec.th_project")}</th><th>${t("sec.th_last")}</th><th>${t("sec.th_total")}</th>` +
+    SEC_SEVS.map(k => `<th style="color:${SEC_COLOR[k]}">${t("sec." + k)}</th>`).join("") +
+    `<th>${t("sec.th_fix")}</th><th>${t("sec.changes")}</th><th>${t("sec.th_triage")}</th>` +
+    `</tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function renderSecRecent(scans) {
+  if (!scans.length) return "";
+  const rows = scans.map(s => {
+    const sev = s.by_severity || {};
+    const sevText = s.by_severity
+      ? SEC_SEVS.map(k => `<span style="color:${SEC_COLOR[k]}">${sev[k] || 0}</span>`).join(" / ")
+      : "—";
+    return `<tr>
+      <td>${esc(fmtDT(s.created_at))}</td>
+      <td dir="ltr" style="text-align:start">${esc(s.target_name || "—")}</td>
+      <td><span class="badge b-${esc(s.status)}">${esc(STATUS_AR[s.status] || s.status)}</span></td>
+      <td><b>${s.total}</b></td>
+      <td>${sevText}</td>
+    </tr>`;
+  }).join("");
+  return `<h3 style="margin-bottom:0.8rem">${t("sec.recent")}</h3>` +
+    `<div style="overflow-x:auto"><table><thead><tr>` +
+    `<th>${t("th.date")}</th><th>${t("th.target")}</th><th>${t("th.status")}</th>` +
+    `<th>${t("sec.th_total")}</th><th>${SEC_SEVS.map(k => t("sec." + k)).join(" / ")}</th>` +
+    `</tr></thead><tbody>${rows}</tbody></table></div>`;
+}
 
 /* ---------- شهادات الأمان ---------- */
 async function loadSecCerts() {
