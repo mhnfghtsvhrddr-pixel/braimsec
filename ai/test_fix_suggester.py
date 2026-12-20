@@ -181,6 +181,34 @@ def test_factory_falls_back_to_generic(monkeypatch):
     assert client.configured is True
 
 
+def test_generic_client_sends_reasoning_effort_and_caps_tokens(
+        mock_groq, monkeypatch):
+    """Cloudflare Workers AI route: OpenAI shape + low reasoning effort."""
+    port = mock_groq.server_address[1]
+    monkeypatch.setenv("AI_REASONING_EFFORT", "low")
+    client = LLMClient(
+        api_url=f"http://127.0.0.1:{port}/ai/v1",
+        api_key="cf-test-token",
+        model="@cf/openai/gpt-oss-120b",
+    )
+    out = client.chat("system prompt", "user prompt", max_tokens=5000)
+    assert json.loads(out)["explanation"] == "شرح عربي للمشكلة"
+    req = mock_groq.captured[0]
+    assert req["path"] == "/ai/v1/chat/completions"
+    assert req["auth"] == "Bearer cf-test-token"
+    body = json.loads(req["body"])
+    assert body["model"] == "@cf/openai/gpt-oss-120b"
+    assert body["reasoning_effort"] == "low"
+    assert body["max_tokens"] == MAX_TOKENS_CAP
+
+
+def test_generic_client_rejects_invalid_reasoning_effort(monkeypatch):
+    monkeypatch.setenv("AI_REASONING_EFFORT", "banana")
+    client = LLMClient(api_url="https://example.com/v1",
+                       api_key="sk-generic")
+    assert client.reasoning_effort == ""
+
+
 def test_factory_unconfigured_without_any_key(monkeypatch):
     """The client behind the endpoint's 503 path."""
     monkeypatch.delenv("BRAIMSEC_GROQ_API_KEY", raising=False)
