@@ -407,7 +407,7 @@ def test_entry_for_tier_cycle():
     assert pp.entry_for_tier_cycle("pro", "monthly", PRICE_MAP) == (
         "pri_test_pm", "pro")
     assert pp.entry_for_tier_cycle("advanced", "annual", PRICE_MAP) == (
-        "pri_test_aa", "team")
+        "pri_test_aa", "advanced")
     assert pp.entry_for_tier_cycle("nope", "monthly", PRICE_MAP) is None
 
 
