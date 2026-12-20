@@ -38,6 +38,40 @@ PUBLIC_BASE = os.environ.get("BRAIMSEC_PUBLIC_BASE",
 
 SCOPES = ("website", "api", "source_code")
 
+# What actually produced a certificate, by scope. Source-code
+# certificates come from the automated scan pipeline; website/API
+# certificates are an owner attestation, not an automated code scan,
+# and must say so.
+TOOLS_BY_SCOPE = {
+    "source_code": ["Semgrep (static analysis)",
+                    "gitleaks (secret detection)",
+                    "OSV SCA (dependency audit)"],
+    "website": ["Owner attestation (manual review) — "
+                "not an automated code scan"],
+    "api": ["Owner attestation (manual review) — "
+            "not an automated code scan"],
+}
+
+MEANING_EN = (
+    "This certificate reflects the result of one specific scan of "
+    "the scope above, at the scan date shown. It does not mean the "
+    "application is completely free of all vulnerabilities: new "
+    "code, new dependencies and newly disclosed flaws can change "
+    "the picture, which is why the certificate expires and a "
+    "re-scan is due. Issued by BraimSec — a scan certificate, not "
+    "external accreditation or government registration.")
+MEANING_AR = (
+    "تعكس هذه الشهادة نتيجة فحص محدد للنطاق المذكور أعلاه وفي "
+    "تاريخ الفحص المعروض، ولا تعني أن التطبيق خالٍ تماماً من "
+    "جميع الثغرات: الكود الجديد والتبعيات الجديدة والثغرات "
+    "المكتشفة لاحقاً قد تغيّر الصورة، ولهذا تنتهي صلاحية "
+    "الشهادة ويلزم إعادة الفحص. الشهادة صادرة عن BraimSec — "
+    "شهادة فحص، لا اعتماد خارجي ولا تسجيل حكومي.")
+
+
+def tools_for(cert: dict) -> list:
+    return TOOLS_BY_SCOPE.get(cert.get("scope_type"), [])
+
 _SEVERITY_FOLD = {
     "error": "critical", "critical": "critical",
     "warning": "high", "high": "high",
@@ -272,6 +306,8 @@ def public_view(cert: dict) -> dict:
         "issued_at": cert["issued_at"],
         "expires_at": cert["expires_at"],
         "engine_version": cert["engine_version"],
+        "tools": tools_for(cert),
+        "meaning": MEANING_EN,
         "findings": cert["findings"],
         "verify_url": cert["verify_url"],
         "certificate_url": cert["certificate_url"],
@@ -325,14 +361,16 @@ def render_certificate_html(cert: dict) -> str:
         ("Issue date", _fmt_date(cert["issued_at"])),
         ("Validity", f"Until {_fmt_date(cert['expires_at'])}"
                      " (re-scan due)"),
-        ("AI scanning engine", cert["engine_version"]),
+        ("Certificate engine", cert["engine_version"]),
+        ("Tools used", "; ".join(tools_for(cert))),
         ("Findings summary",
          f"{f.get('critical', 0)} critical · {f.get('high', 0)} high · "
          f"{f.get('medium', 0)} medium · {f.get('low', 0)} low"),
         ("Methodology",
-         "Automated static analysis + secret detection + dependency "
-         "audit, AI-triaged; certificate issued only with zero "
-         "critical/high findings."),
+         "Automated static analysis (Semgrep), secret detection "
+         "(gitleaks) and dependency audit (OSV SCA) for source-code "
+         "scope; owner attestation for website/API scope. "
+         "Certificate issued only with zero critical/high findings."),
     ]
     rows_html = "".join(
         f'<div class="row"><span>{e(k)}</span><b>{e(str(v))}</b></div>'
@@ -352,10 +390,18 @@ border-bottom:1px solid #26405e;padding:8px 0;text-align:left}}
 .qr svg{{width:160px;height:160px;background:#fff;border-radius:8px}}
 a{{color:#22d3ee;word-break:break-all}}
 .sig{{margin-top:30px;font-style:italic}}
+.meaning{{text-align:left;border:1px solid #26405e;border-radius:10px;
+padding:14px 18px;margin:20px 0;line-height:1.7}}
+.meaning h3{{margin:0 0 8px;color:#22d3ee;font-size:16px}}
+@media(max-width:560px){{body{{padding:14px}}.cert{{padding:22px 16px}}
+.row{{flex-direction:column;gap:2px}}}}
 </style></head>
 <body><div class="cert"><div style="font-size:48px">🛡️</div>
 <h1>BRAIMSEC</h1><h2>Security Scan Certificate</h2>
 {rows_html}
+<div class="meaning"><h3>What this certificate means</h3>
+<p>{e(MEANING_EN)}</p>
+<p dir="rtl" lang="ar">{e(MEANING_AR)}</p></div>
 {qr_block}
 <p>Verify: <a href="{e(cert['verify_url'])}">{e(cert['verify_url'])}</a></p>
 <p class="sig">{e(cert['owner_name'])}<br>Founder &amp; Owner – BRAIMSEC</p>
