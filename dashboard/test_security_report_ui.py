@@ -87,7 +87,7 @@ def test_findings_accordion_and_filters():
     assert '"secr.findings_empty"' in block
     assert '"secr.findings_empty_filter"' in block
     # existing AI fix flow reused, id coerced to a number
-    assert "askFix(${fid}, ${hasFix ? 1 : 0})" in block
+    assert "askFix(${fid}, ${hasStoredFix ? 1 : 0}" in block
     assert "const fid = Number(f.id) || 0;" in block
     # every data-derived string is escaped
     for needle in ("esc(f.message)", "esc(cause)", "esc(st)",
