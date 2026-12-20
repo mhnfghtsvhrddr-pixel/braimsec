@@ -207,3 +207,20 @@ def test_paddle_transaction_completed_issues_invoice(monkeypatch):
     event2["data"]["custom_data"]["org_id"] = "org_nope"
     pp.fulfill_event(event2)
     assert len(invmod.list_invoices(org)) == 1
+
+
+def test_invoices_owner_only_not_member_viewer_admin():
+    """Billing documents: owner role only (verified 2026-12-20)."""
+    org = _org(plan="pro")
+    inv = invmod.issue_invoice(
+        org, tier="pro", cycle="monthly", amount_cents=4000,
+        payment_method="whish", external_ref="role-gate-" + os.urandom(4).hex())
+    for role in ("viewer", "member", "admin"):
+        h = {"X-API-Key": provision_key(org, name=role, role=role)}
+        assert client.get("/api/invoices", headers=h).status_code == 403, role
+        assert client.get(f"/api/invoices/{inv['id']}/download",
+                          headers=h).status_code == 403, role
+    h = _key(org)
+    assert client.get("/api/invoices", headers=h).status_code == 200
+    assert client.get(f"/api/invoices/{inv['id']}/download",
+                      headers=h).status_code == 200
