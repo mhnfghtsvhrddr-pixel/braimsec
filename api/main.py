@@ -7380,17 +7380,31 @@ async def api_change_subscription(request: Request):
     }
 
 
+def _require_billing_read(request: Request):
+    """Invoices are billing documents: owner role only.
+
+    The main-dashboard password session (actor "dashboard", read-only
+    for the owner org) keeps read access so the owner can view
+    invoices from the dashboard without an API key; team members,
+    viewers and admins cannot.
+    """
+    require_org_scope(request)
+    if getattr(request.state, "actor", "") == "dashboard":
+        return
+    require_role(request, "owner")
+
+
 @app.get("/api/invoices")
 def api_invoices(request: Request):
     """The org's paid invoices/receipts (confirmed payments only)."""
-    require_org_scope(request)
+    _require_billing_read(request)
     return {"invoices": invoicesmod.list_invoices(request.state.org_id)}
 
 
 @app.get("/api/invoices/{invoice_id}/download")
 def api_invoice_download(request: Request, invoice_id: str):
     """Download one invoice as printable HTML (org-scoped)."""
-    require_org_scope(request)
+    _require_billing_read(request)
     inv = invoicesmod.get_invoice(request.state.org_id, invoice_id)
     if not inv:
         raise HTTPException(404, "Invoice not found")
