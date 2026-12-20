@@ -1,7 +1,21 @@
 """Pure enrichment of one finding row for the rich security report.
 
 ``enrich_finding(row)`` takes a plain dict (a findings row, optionally
-joined with triage columns) and returns a copy with four additions:
+joined with triage columns) and returns a copy with these additions:
+
+- Secret masking, always: message / AI explanation / AI fix / fix
+  explanation / caveats / diff pass through
+  ``secret_mask.mask_finding`` before anything is derived from them,
+  so a credential quoted in a snippet or diff never reaches the
+  report in full.  When a secret is detected (gitleaks, a
+  secret-shaped rule/message, or masking actually changed a field) a
+  ``secret`` block {detected, masked, note_ar, note_en} says so.
+- ``dependency``: for ``tool == "osv"`` rows, the structured parse of
+  the SCA message {package, current_version, affected_version,
+  advisory_id, cve, fixed_version, ecosystem, source}; ``None`` for
+  other tools or when the message does not parse — fields the
+  message does not carry (ecosystem, fixed version, CVE) stay
+  ``None``, never invented.
 
 - ``severity_folded``: critical/high/medium/low, same mapping as
   certificates.fold_counts (error->critical, warning->high,
@@ -20,7 +34,7 @@ joined with triage columns) and returns a copy with four additions:
   confirm behaviour in a local/dev copy with benign inputs, then fix
   and re-scan. No exploitation instructions, no payloads, ever.
 - ``fix``: {text_ar, text_en, diff, source, confidence, caveats,
-  checks, generated_at}. A stored AI diff is returned as-is
+  checks, generated_at}. A stored AI diff is returned secret-masked
   (``ai_fix_cached``); else the AI triage fix text (``ai_triage``, no
   diff); else generic, text-only guidance matched by rule/message
   keywords (``generic_guidance``) — prose only, never invented code.
@@ -29,6 +43,8 @@ No I/O, no DB, no LLM: deterministic and unit-testable.
 """
 import json
 import re
+
+from secret_mask import MASKED_FIELDS, mask_finding
 
 _SEVERITY_FOLD = {
     "error": "critical", "critical": "critical",
@@ -306,10 +322,135 @@ def _fix(row: dict) -> dict:
     }
 
 
+# ---------------------------------------------------------------------------
+# Secret block: present only when a secret is actually in play —
+# gitleaks tool, a secret-shaped rule/message, or masking changed a
+# field (a credential quoted in a snippet/diff whatever the rule).
+# ---------------------------------------------------------------------------
+
+_SECRET_HINT = re.compile(
+    r"secret|credential|api[_-]?key|private[_-]?key|access[_-]?token"
+    r"|hardcod\w*[\s_-]*(?:password|passwd|token|key)",
+    re.IGNORECASE,
+)
+
+
+def _secret_block(original: dict, masked: dict):
+    tool = _text(masked.get("tool")).lower()
+    hint = _SECRET_HINT.search(
+        f"{_text(masked.get('rule_id'))} {_text(masked.get('message'))}")
+    changed = any(masked.get(f) != original.get(f)
+                  for f in MASKED_FIELDS)
+    if tool != "gitleaks" and not hint and not changed:
+        return None
+    if changed:
+        note_ar = ("قيم الأسرار في هذا التقرير مقنّعة: تظهر أول 4 "
+                   "أحرف وآخر حرفين فقط للقيم الطويلة، ولا تظهر "
+                   "القيمة الكاملة أبداً. أي سرّ ظهر في الكود أو "
+                   "تاريخ المستودع يُعدّ مكشوفاً — دوّره وأبطل "
+                   "القيمة القديمة.")
+        note_en = ("Secret values in this report are masked: only "
+                   "the first 4 and last 2 characters of long values "
+                   "are shown, never the full value. Any secret that "
+                   "appeared in code or repository history must be "
+                   "treated as exposed — rotate it and revoke the "
+                   "old value.")
+    else:
+        note_ar = ("هذه نتيجة سرّ مكشوف، لكن لا قيمة سرّ ظاهرة في "
+                   "حقول هذا التقرير. أي سرّ ظهر في الكود أو تاريخ "
+                   "المستودع يُعدّ مكشوفاً — دوّره وأبطل القيمة "
+                   "القديمة.")
+        note_en = ("This is an exposed-secret finding, but no secret "
+                   "value is shown in this report's fields. Any "
+                   "secret that appeared in code or repository "
+                   "history must be treated as exposed — rotate it "
+                   "and revoke the old value.")
+    return {"detected": True, "masked": changed,
+            "note_ar": note_ar, "note_en": note_en}
+
+
+# ---------------------------------------------------------------------------
+# Dependency block: structured parse of the OSV/SCA message, whose
+# current shape (scanner/sca.py, scanner/sca_diff.py) is
+#   "name version: summary [ADVISORY-ID / CVE-YYYY-NNNN]. Fixed in: X."
+#   "name version: summary [ADVISORY-ID]. Fix: upgrade to a patched
+#    release."
+#   "name version (Ecosystem): N known vulnerabilities [ID, ID]. ..."
+# Anything that does not parse cleanly yields None; fields the
+# message does not carry stay None rather than being invented.
+# ---------------------------------------------------------------------------
+
+_OSV_MESSAGE = re.compile(
+    r"^\s*(?P<package>[^\s:()]+)\s+(?P<version>[^\s:()]+)"
+    r"(?:\s+\((?P<ecosystem>[^()]+)\))?\s*:\s*(?P<rest>.+)$",
+    re.DOTALL,
+)
+_PACKAGE_NAME = re.compile(r"[A-Za-z0-9@][A-Za-z0-9@._/+~-]*")
+_VERSION = re.compile(r"v?\d+(?:\.\d+)+[A-Za-z0-9._+-]*")
+_ADVISORY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+_CVE_ID = re.compile(r"CVE-\d{4}-\d{4,}")
+_FIXED_IN = re.compile(r"Fixed in:\s*([A-Za-z0-9][A-Za-z0-9._+-]*)")
+
+
+def parse_osv_dependency(message):
+    """Parse one OSV finding message into a dependency dict or None."""
+    if not isinstance(message, str):
+        return None
+    match = _OSV_MESSAGE.match(message)
+    if not match:
+        return None
+    package = match.group("package")
+    version = match.group("version")
+    if (not _PACKAGE_NAME.fullmatch(package)
+            or package.endswith(".")
+            or not _VERSION.fullmatch(version)):
+        return None
+    rest = match.group("rest")
+    bracket = re.search(r"\[([^\]]+)\]", rest)
+    if not bracket:
+        return None
+    advisory_id = re.split(r"[,/]", bracket.group(1))[0].strip()
+    advisory_id = advisory_id.rstrip("….").strip()
+    if (not _ADVISORY_ID.fullmatch(advisory_id)
+            or not any(c.isdigit() or c == "-" for c in advisory_id)):
+        return None
+    cve_match = _CVE_ID.search(rest)
+    fixed_version = None
+    fixed_match = _FIXED_IN.search(rest)
+    if fixed_match:
+        candidate = fixed_match.group(1).rstrip(".")
+        if _VERSION.fullmatch(candidate):
+            fixed_version = candidate
+    ecosystem = (match.group("ecosystem") or "").strip() or None
+    return {
+        "package": package,
+        "current_version": version,
+        "affected_version": version,
+        "advisory_id": advisory_id,
+        "cve": cve_match.group(0) if cve_match else None,
+        "fixed_version": fixed_version,
+        "ecosystem": ecosystem,
+        "source": "osv",
+    }
+
+
+def _dependency(row: dict):
+    if _text(row.get("tool")).lower() != "osv":
+        return None
+    return parse_osv_dependency(row.get("message"))
+
+
 def enrich_finding(row: dict) -> dict:
     """Return a copy of ``row`` enriched for the security report."""
-    out = dict(row or {})
+    original = dict(row or {})
+    # Mask first, always: cause/fix are derived from the masked copy
+    # so no derived text can reintroduce a full secret value.
+    out = mask_finding(original)
     out["severity_folded"] = fold_severity(out.get("severity"))
+    secret = _secret_block(original, out)
+    if secret is not None:
+        out["secret"] = secret
+    out["dependency"] = _dependency(out)
     out["cause"] = _cause(out)
     out["reproduction"] = _reproduction(out)
     out["fix"] = _fix(out)
