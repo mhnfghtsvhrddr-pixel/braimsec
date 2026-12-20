@@ -1,0 +1,102 @@
+name: BraimSec scan
+description: >-
+  Scan your code with BraimSec (deterministic checks + AI triage) and
+  fail the job on critical/high findings. Produces a SARIF report you
+  can upload to GitHub code scanning.
+author: BraimSec
+branding:
+  icon: shield
+  color: blue
+inputs:
+  api-key:
+    description: >-
+      Your BraimSec API key (starts with bs_). Store it as a repository
+      secret and pass it as ${{ secrets.BRAIMSEC_API_KEY }} — never
+      write the key itself into a workflow file.
+    required: true
+  api-url:
+    description: BraimSec API base URL.
+    required: false
+    default: https://api.braimsec.world
+  path:
+    description: Directory to zip and scan.
+    required: false
+    default: .
+  fail-on:
+    description: >-
+      Comma-separated severities that fail the job
+      (error = critical, warning = high, note = low).
+    required: false
+    default: error,warning
+  timeout-minutes:
+    description: How long to wait for the scan to finish.
+    required: false
+    default: "10"
+outputs:
+  scan-id:
+    description: BraimSec scan id.
+    value: ${{ steps.scan.outputs.scan-id }}
+  sarif-file:
+    description: Path of the downloaded SARIF report.
+    value: ${{ steps.scan.outputs.sarif-file }}
+runs:
+  using: composite
+  steps:
+    - id: scan
+      shell: bash
+      env:
+        BRAIMSEC_API_KEY: ${{ inputs.api-key }}
+        BRAIMSEC_API_URL: ${{ inputs.api-url }}
+        SCAN_PATH: ${{ inputs.path }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+      run: |
+        set -eu
+        cd "$SCAN_PATH"
+        zip -qr "$RUNNER_TEMP/braimsec-code.zip" . -x '.git/*'
+        RESP=$(curl -sf -X POST "$BRAIMSEC_API_URL/api/scans" \
+          -H "X-API-Key: $BRAIMSEC_API_KEY" \
+          -F "file=@$RUNNER_TEMP/braimsec-code.zip")
+        SCAN_ID=$(printf '%s' "$RESP" | python3 -c \
+          "import json,sys; print(json.load(sys.stdin)['scan_id'])")
+        echo "BraimSec scan: $SCAN_ID"
+        echo "scan-id=$SCAN_ID" >> "$GITHUB_OUTPUT"
+        DEADLINE=$(( $(date +%s) + TIMEOUT_MINUTES * 60 ))
+        STATUS=""
+        BODY=""
+        while [ "$(date +%s)" -lt "$DEADLINE" ]; do
+          BODY=$(curl -sf -H "X-API-Key: $BRAIMSEC_API_KEY" \
+            "$BRAIMSEC_API_URL/api/scans/$SCAN_ID")
+          STATUS=$(printf '%s' "$BODY" | python3 -c \
+            "import json,sys; print(json.load(sys.stdin).get('status',''))")
+          echo "status: $STATUS"
+          [ "$STATUS" = "done" ] && break
+          if [ "$STATUS" = "failed" ]; then
+            echo "BraimSec scan failed"; exit 1
+          fi
+          sleep 10
+        done
+        if [ "$STATUS" != "done" ]; then
+          echo "Timed out waiting for BraimSec scan"; exit 1
+        fi
+        curl -sf -H "X-API-Key: $BRAIMSEC_API_KEY" \
+          "$BRAIMSEC_API_URL/api/scans/$SCAN_ID/sarif" \
+          -o "$GITHUB_WORKSPACE/braimsec.sarif"
+        echo "sarif-file=braimsec.sarif" >> "$GITHUB_OUTPUT"
+        printf '%s' "$BODY" > "$RUNNER_TEMP/braimsec-scan.json"
+        python3 - <<'PY'
+        import json, os, sys
+        with open(os.path.join(os.environ["RUNNER_TEMP"],
+                               "braimsec-scan.json")) as f:
+            summary = json.load(f).get("severity_summary") or {}
+        fail_on = [s.strip() for s in
+                   os.environ.get("FAIL_ON", "error,warning").split(",")
+                   if s.strip()]
+        bad = {s: int(summary.get(s, 0)) for s in fail_on}
+        print("BraimSec findings:", summary)
+        hits = sum(bad.values())
+        if hits:
+            print(f"Failing: {hits} finding(s) at {fail_on} severity")
+            sys.exit(1)
+        print("No findings at the gated severities.")
+        PY
