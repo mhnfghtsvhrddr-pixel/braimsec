@@ -59,7 +59,9 @@ def test_trial_page_has_fallback_draft_exit_and_aria():
                    "أهلاً فيك بمنصة BraimSec",
                    "اتصال مشفر وآمن", "Encrypted & secure",
                    "إلغاء الاشتراك فوراً", "DELETE",
-                   "wa.me/96176084582"):
+                   "wa.me/96176084582",
+                   "@media(max-width:640px)",
+                   "form>button{flex:1 1 100%;width:100%;min-height:56px"):
         assert needle in r.text, needle
 
 
