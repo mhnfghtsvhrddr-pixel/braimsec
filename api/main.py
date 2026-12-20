@@ -267,6 +267,11 @@ async def api_key_gate(request: Request, call_next):
     is_dashboard_auth = (request.method == "POST" and path in
                          ("/api/dashboard/login", "/api/dashboard/setup",
                           "/api/dashboard/logout"))
+    # OAuth provider redirect: public at the gate; the one-time state
+    # (hashed, 10-min TTL) binds it to the org that started the link.
+    is_oauth_callback = (request.method == "GET"
+                         and path.startswith("/api/vcs/oauth/")
+                         and path.endswith("/callback"))
     # A valid main-dashboard session is READ-ONLY for the owner org:
     # GET on the explicit allow-list in dashboard_auth.read_allowed
     # (security overview + dashboard reads). Every write still needs
@@ -299,7 +304,8 @@ async def api_key_gate(request: Request, call_next):
     if (path.startswith("/api/") and path not in public_paths
             and not is_badge and not is_status and not is_trial
             and not is_cert_verify and not is_track
-            and not is_analytics_auth and not is_dashboard_auth):
+            and not is_analytics_auth and not is_dashboard_auth
+            and not is_oauth_callback):
         presented = request.headers.get("x-api-key", "")
         org = None
         actor = ""
@@ -1843,6 +1849,9 @@ def _serialize_vcs_repo(row: dict) -> dict:
         "alert_severity": row["alert_severity"],
         "enabled": bool(row["enabled"]),
         "pr_comments_enabled": bool(row.get("github_token_enc")),
+        "mr_comments_enabled": bool(row.get("gitlab_token_enc")),
+        "connected_via_oauth": bool(row.get("connection_id")),
+        "webhook_installed": bool(row.get("webhook_id")),
         "last_scan_id": row["last_scan_id"],
         "prev_scan_id": row["prev_scan_id"],
         "last_scan_at": row["last_scan_at"],
@@ -1855,7 +1864,7 @@ def _validate_vcs_body(body: dict) -> dict:
     """Validate repo registration/update fields. Returns a clean spec dict."""
     from ssrf_guard import validate_webhook_url  # noqa: E402
     from vcs import (VCS_PROVIDERS, validate_branch, validate_github_token,
-                     validate_repo_url)  # noqa: E402
+                     validate_gitlab_token, validate_repo_url)  # noqa: E402
     provider = (body.get("provider") or "").strip().lower()
     if provider not in VCS_PROVIDERS:
         raise HTTPException(
@@ -1888,9 +1897,17 @@ def _validate_vcs_body(body: dict) -> dict:
             github_token = validate_github_token(body["github_token"])
         except ValueError as e:
             raise HTTPException(400, str(e))
+    # gitlab_token mirrors github_token for MR comments (write-only).
+    gitlab_token = None
+    if "gitlab_token" in body and body["gitlab_token"] is not None:
+        try:
+            gitlab_token = validate_gitlab_token(body["gitlab_token"])
+        except ValueError as e:
+            raise HTTPException(400, str(e))
     return {"provider": provider, "repo_url": repo_url, "branch": branch,
             "alert_severity": severity, "webhook_url": webhook_url,
-            "github_token": github_token}
+            "github_token": github_token,
+            "gitlab_token": gitlab_token}
 
 
 def _resolve_vcs_project(request: Request, body: dict) -> str | None:
@@ -1947,18 +1964,20 @@ async def create_vcs_repo(request: Request):
     enc = encrypt_secret(secret) if spec["provider"] == "github" else None
     token_enc = (encrypt_secret(spec["github_token"])
                  if spec["github_token"] else None)
+    gl_token_enc = (encrypt_secret(spec["gitlab_token"])
+                    if spec["gitlab_token"] else None)
     db = get_db()
     try:
         db.execute(
             "INSERT INTO vcs_repos (id, org_id, project_id, provider,"
             " repo_url, full_name, branch, webhook_secret_hash,"
-            " webhook_secret_enc, github_token_enc, webhook_url,"
-            " alert_severity, created_at)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " webhook_secret_enc, github_token_enc, gitlab_token_enc,"
+            " webhook_url, alert_severity, created_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (rid, request.state.org_id, project_id, spec["provider"],
              spec["repo_url"], full_name, spec["branch"],
-             hash_secret(secret), enc, token_enc, spec["webhook_url"],
-             spec["alert_severity"], now()))
+             hash_secret(secret), enc, token_enc, gl_token_enc,
+             spec["webhook_url"], spec["alert_severity"], now()))
         db.commit()
         row = db.execute("SELECT * FROM vcs_repos WHERE id=?",
                          (rid,)).fetchone()
@@ -2032,7 +2051,7 @@ async def update_vcs_repo(request: Request, repo_id: str):
     never returned (responses carry ``pr_comments_enabled`` instead).
     """
     from ssrf_guard import validate_webhook_url  # noqa: E402
-    from vcs import encrypt_secret, validate_branch, validate_github_token  # noqa: E402
+    from vcs import encrypt_secret, validate_branch, validate_github_token, validate_gitlab_token  # noqa: E402
     require_role(request, "member")
     require_org_scope(request)
     try:
@@ -2084,6 +2103,14 @@ async def update_vcs_repo(request: Request, repo_id: str):
             raise HTTPException(400, str(e))
         updates.append("github_token_enc=?")
         params.append(encrypt_secret(token))
+    if "gitlab_token" in body:
+        try:
+            gl_token = validate_gitlab_token(body["gitlab_token"])
+        except ValueError as e:
+            db.close()
+            raise HTTPException(400, str(e))
+        updates.append("gitlab_token_enc=?")
+        params.append(encrypt_secret(gl_token))
     if not updates:
         db.close()
         raise HTTPException(400, "Nothing to update")
@@ -2147,6 +2174,116 @@ def rotate_vcs_secret(request: Request, repo_id: str):
             "webhook_secret": secret,
             "receiver_url": _vcs_receiver_url(repo["provider"]),
             "warning": "Store this secret now — it will never be shown again."}
+
+
+# --- OAuth account linking (GitHub/GitLab continuous integration) ---
+# Needs an OAuth App registered by the platform owner; until the
+# BRAIMSEC_{GITHUB,GITLAB}_CLIENT_ID/SECRET env vars are set, start
+# returns 503 and status reports configured=false (manual webhooks keep
+# working). Tokens are stored encrypted and never returned.
+
+@app.get("/api/vcs/connections")
+@limiter.limit("60/minute")
+def vcs_connections_status(request: Request):
+    """Per-provider link status (viewer+, org scope; no secrets)."""
+    import vcs_oauth  # noqa: E402
+    require_org_scope(request)
+    return vcs_oauth.status(request.state.org_id)
+
+
+@app.post("/api/vcs/oauth/{provider}/start")
+@limiter.limit("10/minute")
+def vcs_oauth_start(request: Request, provider: str):
+    """Begin account linking: returns the provider authorize URL.
+
+    503 when the platform OAuth App is not configured yet (member+).
+    """
+    import vcs_oauth  # noqa: E402
+    require_role(request, "member")
+    require_org_scope(request)
+    try:
+        url = vcs_oauth.start(request.state.org_id, provider)
+    except vcs_oauth.OAuthError as e:
+        raise HTTPException(e.status, str(e))
+    return {"authorize_url": url}
+
+
+@app.get("/api/vcs/oauth/{provider}/callback")
+@limiter.limit("10/minute")
+def vcs_oauth_callback(request: Request, provider: str,
+                       code: str = "", state: str = ""):
+    """Public provider redirect; the one-time state binds the org.
+
+    On success the browser lands back on the dashboard VCS view.
+    """
+    import vcs_oauth  # noqa: E402
+    from fastapi.responses import RedirectResponse  # noqa: E402
+    try:
+        result = vcs_oauth.complete(provider, code, state)
+    except vcs_oauth.OAuthError as e:
+        raise HTTPException(e.status, str(e))
+    log_event(result["org_id"], "system", "vcs.oauth.connected",
+              "vcs_connection", provider, {"login": result["login"]})
+    return RedirectResponse(url=f"/?vcs_connected={provider}",
+                            status_code=302)
+
+
+@app.get("/api/vcs/connections/{provider}/repos")
+@limiter.limit("30/minute")
+def vcs_connection_repos(request: Request, provider: str):
+    """Repos visible to the connected account (member+, org scope)."""
+    import vcs_oauth  # noqa: E402
+    require_role(request, "member")
+    require_org_scope(request)
+    try:
+        repos = vcs_oauth.list_remote_repos(request.state.org_id, provider)
+    except vcs_oauth.OAuthError as e:
+        raise HTTPException(e.status, str(e))
+    return {"repos": repos}
+
+
+@app.post("/api/vcs/connections/{provider}/repos/select")
+@limiter.limit("10/minute")
+async def vcs_connection_select(request: Request, provider: str):
+    """Connect chosen repos: creates rows + installs webhooks (member+).
+
+    Body: {"provider_repo_ids": [...]}. Only repos visible to the
+    connected account can be selected. Per-repo results are returned.
+    """
+    import vcs_oauth  # noqa: E402
+    require_role(request, "member")
+    require_org_scope(request)
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001 - malformed JSON
+        body = {}
+    try:
+        results = vcs_oauth.select_repos(
+            request.state.org_id, provider,
+            body.get("provider_repo_ids"),
+            _vcs_receiver_url(provider.strip().lower()))
+    except vcs_oauth.OAuthError as e:
+        raise HTTPException(e.status, str(e))
+    _audit(request, "vcs.oauth.repos_selected", "vcs_connection", provider,
+           {"results": [{"full_name": r.get("full_name"),
+                         "status": r.get("status")} for r in results]})
+    return {"results": results}
+
+
+@app.delete("/api/vcs/connections/{provider}")
+@limiter.limit("10/minute")
+def vcs_connection_delete(request: Request, provider: str):
+    """Disconnect the account (member+). Linked repos stay registered."""
+    import vcs_oauth  # noqa: E402
+    require_role(request, "member")
+    require_org_scope(request)
+    try:
+        removed = vcs_oauth.disconnect(request.state.org_id, provider)
+    except vcs_oauth.OAuthError as e:
+        raise HTTPException(e.status, str(e))
+    _audit(request, "vcs.oauth.disconnected", "vcs_connection", provider,
+           {"removed": removed})
+    return {"disconnected": removed}
 
 
 def _handle_vcs_webhook(provider: str, raw: bytes, headers, payload: dict,
