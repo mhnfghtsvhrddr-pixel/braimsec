@@ -37,13 +37,13 @@ def check(name, cond):
 # --- Plan catalog -------------------------------------------------------------
 plans = list_plans()
 by_id = {p["plan_id"]: p for p in plans}
-check("4 plans seeded", len(plans) == 4)
+check("6 plans seeded", len(plans) == 6)
 check("free: 10 scans, 0 ai_reviews",
       by_id["free"]["scan_quota"] == 10 and by_id["free"]["ai_review_quota"] == 0)
 check("enterprise price hidden as Custom",
       by_id["enterprise"]["price_display"] == "Custom")
 check("pro price is placeholder-labeled",
-      by_id["pro"]["monthly_price_cents"] == 4900)
+      by_id["pro"]["monthly_price_cents"] == 4000)
 
 # --- New org gets a subscription automatically ---------------------------------
 org = create_org("PhaseOne", plan="free")
@@ -55,7 +55,7 @@ check("new org auto-subscribed free/active",
 trial_end = start_trial(org, "pro", days=14)
 plan = effective_plan(org)
 check("trial unlocks pro quotas",
-      plan["plan_id"] == "pro" and plan["scan_quota"] == 500
+      plan["plan_id"] == "pro" and plan["scan_quota"] == 1000
       and plan["subscription_status"] == "trialing")
 
 db = get_db()
@@ -74,7 +74,7 @@ cancel_subscription(org2)
 sub2 = get_subscription(org2)
 check("cancel keeps pro until period end",
       sub2["status"] == "canceled"
-      and effective_plan(org2)["scan_quota"] == 500)
+      and effective_plan(org2)["scan_quota"] == 1000)
 db = get_db()
 db.execute("UPDATE subscriptions SET current_period_end='2000-01-01T00:00:00'"
            " WHERE org_id=?", (org2,))
@@ -99,7 +99,7 @@ check("ledger counts per kind",
 # --- API: plans public, subscription/usage gated, AI-review 402 ------------------
 with TestClient(main.app) as client:
     r = client.get("/api/plans")
-    check("GET /api/plans public", r.status_code == 200 and len(r.json()) == 4)
+    check("GET /api/plans public", r.status_code == 200 and len(r.json()) == 6)
 
     check("GET /api/usage needs key", client.get("/api/usage").status_code == 401)
 
