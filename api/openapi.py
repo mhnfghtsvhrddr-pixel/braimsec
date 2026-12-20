@@ -566,6 +566,45 @@ _doc("POST", "/api/scans/{scan_id}/ai-review",
          "503": _err503("Review queue unavailable, try again shortly."),
      })
 
+_doc("GET", "/api/upload-limits",
+     tag="Scans",
+     summary="Declared ZIP upload limits",
+     description=("The exact ZIP contract the scan handler enforces: .zip "
+                  "only, compressed/uncompressed/entry/per-file caps and "
+                  "compression-ratio guard. Uploaded sources are scanned "
+                  "in isolation and deleted after the scan."),
+     auth="key", min_role="viewer", org_scope=False,
+     rate_limit="600/minute",
+     params=[], request_body=None,
+     responses={
+         "200": _resp("Upload limits.",
+                      {"accepted_types": [".zip"],
+                       "max_compressed_mb": 50,
+                       "max_uncompressed_mb": 500,
+                       "max_entries": 10000,
+                       "max_member_mb": 100,
+                       "max_compression_ratio": 100}),
+         "401": _err401(), "403": _err403(), "429": _err429(),
+     })
+
+_doc("GET", "/api/ai/status",
+     tag="Findings",
+     summary="AI fix-provider status",
+     description=("Whether AI fix generation is configured on this server. "
+                  "Never returns key material. When unconfigured, labelled "
+                  "generic guidance and rescan remain available and fix "
+                  "generation answers 503."),
+     auth="key", min_role="viewer", org_scope=False,
+     rate_limit="600/minute",
+     params=[], request_body=None,
+     responses={
+         "200": _resp("AI status.",
+                      {"configured": False, "provider": "none",
+                       "fix_suggestions": False, "generic_guidance": True,
+                       "rescan_available": True}),
+         "401": _err401(), "403": _err403(), "429": _err429(),
+     })
+
 # ============================ Findings =====================================
 
 _doc("POST", "/api/findings/{finding_id}/fix-suggestion",
@@ -683,6 +722,129 @@ _doc("GET", "/api/team",
          "403": _err403(),
          "429": _err429(),
      })
+
+_doc("GET", "/api/team/members",
+     tag="Team", summary="List team members and invites",
+     description=("Human members (email + role) and pending invites of "
+                  "the caller's org. Roles: viewer views results, member "
+                  "scans and triages, admin manages team/keys, owner "
+                  "manages billing. Never returns token hashes."),
+     auth="key", min_role="viewer", org_scope=True, rate_limit="60/minute",
+     params=[], request_body=None,
+     responses={"200": _resp("Members and invites.",
+                             {"members": [{"email": "sara@example.com",
+                                           "role": "member"}],
+                              "invites": []}),
+                "401": _err401(), "403": _err403(), "429": _err429()})
+
+_doc("POST", "/api/team/invites",
+     tag="Team", summary="Create a one-time invite link",
+     description=("Admin+ (only an owner may invite an admin). No email "
+                  "is sent: the single-use token/link is returned once "
+                  "for the inviter to share; it expires in 7 days. Plan "
+                  "seat limits apply."),
+     auth="key", min_role="admin", org_scope=True, rate_limit="30/minute",
+     params=[],
+     request_body=_body("Invitee email and role.",
+                        {"email": "sara@example.com", "role": "member"}),
+     responses={"200": _resp("Invite + one-time link.",
+                             {"invite": {"email": "sara@example.com",
+                                         "role": "member",
+                                         "status": "pending"},
+                              "invite_path": "/#invite=bsi_..."}),
+                "400": _err400("Invalid email or role"),
+                "401": _err401(), "403": _err403(),
+                "409": _err409("Email already registered or seats full"),
+                "429": _err429()})
+
+_doc("DELETE", "/api/team/invites/{invite_id}",
+     tag="Team", summary="Revoke a pending invite",
+     description="Admin+. The link stops working immediately.",
+     auth="key", min_role="admin", org_scope=True, rate_limit="30/minute",
+     params=[_param("invite_id", "path", "string", "Invite id.", True,
+                    example="inv_1")],
+     request_body=None,
+     responses={"200": _resp("Revoked invite.", {"invite": {"status": "revoked"}}),
+                "401": _err401(), "403": _err403(),
+                "404": _err404("Invite not found"), "429": _err429()})
+
+_doc("PATCH", "/api/team/members/{user_id}",
+     tag="Team", summary="Change a member's role",
+     description=("Admin+; only an owner may grant/change owner or admin "
+                  "roles. The last owner cannot be demoted."),
+     auth="key", min_role="admin", org_scope=True, rate_limit="30/minute",
+     params=[_param("user_id", "path", "string", "Member user id.", True,
+                    example="usr_1")],
+     request_body=_body("New role.", {"role": "viewer"}),
+     responses={"200": _resp("Updated member.",
+                             {"member": {"email": "sara@example.com",
+                                         "role": "viewer"}}),
+                "400": _err400("Unknown role"),
+                "401": _err401(), "403": _err403(),
+                "404": _err404("Member not found"),
+                "409": _err409("Cannot demote the last owner"),
+                "429": _err429()})
+
+_doc("DELETE", "/api/team/members/{user_id}",
+     tag="Team", summary="Remove a member",
+     description=("Admin+. Deletes the user and revokes all their "
+                  "sessions immediately. The last owner cannot be removed."),
+     auth="key", min_role="admin", org_scope=True, rate_limit="30/minute",
+     params=[_param("user_id", "path", "string", "Member user id.", True,
+                    example="usr_1")],
+     request_body=None,
+     responses={"200": _resp("Removed member.", {"removed": {"ok": True}}),
+                "401": _err401(), "403": _err403(),
+                "404": _err404("Member not found"),
+                "409": _err409("Cannot remove the last owner"),
+                "429": _err429()})
+
+_doc("POST", "/api/team/invites/accept",
+     tag="Team", summary="Accept an invite link",
+     description=("Public; the single-use invite token is the credential. "
+                  "Creates the member account in the inviting org with "
+                  "the invited role and returns a session token once."),
+     auth="public", min_role=None, org_scope=False, rate_limit="10/minute",
+     params=[],
+     request_body=_body("Invite token, email and chosen password.",
+                        {"token": "bsi_...", "email": "sara@example.com",
+                         "password": "long-enough-pass-1"}),
+     responses={"200": _resp("Member account + session.",
+                             {"user": {"email": "sara@example.com",
+                                       "role": "member"},
+                              "session_token": "bss_..."}),
+                "400": _err400("Invalid email or password"),
+                "404": _err404("Invite not found or expired"),
+                "409": _err409("Email already registered"),
+                "429": _err429()})
+
+_doc("GET", "/api/dependency-alerts",
+     tag="Monitoring", summary="Dependency monitoring snapshots + alerts",
+     description=("Pinned dependencies captured at scan time are "
+                  "re-checked against OSV daily; a vulnerability "
+                  "disclosed after the scan, with no code change, "
+                  "appears as an alert with package, affected version "
+                  "and fixed version when OSV provides one."),
+     auth="key", min_role="viewer", org_scope=False, rate_limit="60/minute",
+     params=[], request_body=None,
+     responses={"200": _resp("Snapshots, alerts and totals.",
+                             {"snapshots": [], "alerts": [],
+                              "totals": {"snapshots": 0, "pins": 0,
+                                         "alerts": 0,
+                                         "unacknowledged_alerts": 0}}),
+                "401": _err401(), "403": _err403(), "429": _err429()})
+
+_doc("POST", "/api/dependency-alerts/{alert_id}/ack",
+     tag="Monitoring", summary="Acknowledge a dependency alert",
+     description="Member+. Idempotent; acknowledged alerts are not resurrected.",
+     auth="key", min_role="member", org_scope=False, rate_limit="60/minute",
+     params=[_param("alert_id", "path", "integer", "Alert id.", True,
+                    example=7)],
+     request_body=None,
+     responses={"200": _resp("Acknowledged alert.", {"alert": {"id": 7}}),
+                "401": _err401(), "403": _err403(),
+                "404": _err404("Dependency alert not found"),
+                "429": _err429()})
 
 _doc("GET", "/api/findings/{finding_id}/triage",
      tag="Triage",
