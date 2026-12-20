@@ -1478,6 +1478,122 @@ _doc("POST", "/api/vcs/repos/{repo_id}/rotate-secret",
          "429": _err429(),
      })
 
+_doc("GET", "/api/vcs/connections",
+     tag="VCS",
+     summary="GitHub/GitLab link status",
+     description=("Per-provider OAuth link status: configured (platform "
+                  "OAuth App env vars set), connected, login, callback_url. "
+                  "Never exposes tokens. Viewer+, org scope."),
+     auth="key", min_role="viewer", org_scope=True, rate_limit="60/minute",
+     params=[], request_body=None,
+     responses={
+         "200": _resp("Link status per provider.",
+                      {"providers": [
+                          {"provider": "github", "configured": False,
+                           "connected": False, "login": None,
+                           "callback_url": "https://api.braimsec.world"
+                                           "/api/vcs/oauth/github/callback"},
+                          {"provider": "gitlab", "configured": False,
+                           "connected": False, "login": None,
+                           "callback_url": "https://api.braimsec.world"
+                                           "/api/vcs/oauth/gitlab/callback"}]}),
+         "401": _err401(), "403": _err403(), "429": _err429(),
+     })
+
+_doc("POST", "/api/vcs/oauth/{provider}/start",
+     tag="VCS",
+     summary="Start OAuth account linking",
+     description=("Returns the provider authorize URL with a one-time "
+                  "CSRF state (10-minute TTL). 503 until the platform "
+                  "owner registers an OAuth App and sets "
+                  "BRAIMSEC_{GITHUB,GITLAB}_CLIENT_ID/SECRET. Member+."),
+     auth="key", min_role="member", org_scope=True, rate_limit="10/minute",
+     params=[_param("provider", "path", "string", "github|gitlab.", True,
+                    example="github")],
+     request_body=None,
+     responses={
+         "200": _resp("Authorize URL to redirect the browser to.",
+                      {"authorize_url": "https://github.com/login/oauth/"
+                                        "authorize?client_id=...&state=..."}),
+         "401": _err401(), "403": _err403(), "404": _err404("Unknown provider"),
+         "429": _err429(),
+     })
+
+_doc("GET", "/api/vcs/oauth/{provider}/callback",
+     tag="VCS",
+     summary="OAuth callback (provider redirect)",
+     description=("Public redirect target. The one-time state binds the "
+                  "callback to the org that started the link; the code is "
+                  "exchanged and the token stored encrypted. Redirects to "
+                  "the dashboard VCS view on success."),
+     auth="public", min_role=None, org_scope=False, rate_limit="10/minute",
+     params=[_param("provider", "path", "string", "github|gitlab.", True,
+                    example="github"),
+             _param("code", "query", "string", "Authorization code.", True),
+             _param("state", "query", "string", "One-time CSRF state.", True)],
+     request_body=None,
+     responses={
+         "302": _resp("Redirect to /?vcs_connected={provider}.", {}),
+         "400": _err400("invalid state"), "429": _err429(),
+     })
+
+_doc("GET", "/api/vcs/connections/{provider}/repos",
+     tag="VCS",
+     summary="List connected account repos",
+     description=("Repos visible to the connected GitHub/GitLab account, "
+                  "with already_connected flags. 409 when not connected. "
+                  "Member+, org scope."),
+     auth="key", min_role="member", org_scope=True, rate_limit="30/minute",
+     params=[_param("provider", "path", "string", "github|gitlab.", True,
+                    example="github")],
+     request_body=None,
+     responses={
+         "200": _resp("Remote repos.",
+                      {"repos": [{"provider_repo_id": "123",
+                                  "full_name": "acme/myapp",
+                                  "repo_url": "https://github.com/acme/myapp",
+                                  "default_branch": "main",
+                                  "private": True,
+                                  "already_connected": False}]}),
+         "401": _err401(), "403": _err403(), "429": _err429(),
+     })
+
+_doc("POST", "/api/vcs/connections/{provider}/repos/select",
+     tag="VCS",
+     summary="Connect selected repos (auto webhook)",
+     description=("Creates vcs_repos rows for the chosen provider repo "
+                  "ids (matched against the account listing — arbitrary "
+                  "URLs are rejected) and installs the webhook via the "
+                  "provider API (push + pull_request / merge_requests). "
+                  "Per-repo results. Member+, org scope."),
+     auth="key", min_role="member", org_scope=True, rate_limit="10/minute",
+     params=[_param("provider", "path", "string", "github|gitlab.", True,
+                    example="github")],
+     request_body=_body("Repo ids to connect.",
+                        {"provider_repo_ids": ["123", "456"]}),
+     responses={
+         "200": _resp("Per-repo results.",
+                      {"results": [{"full_name": "acme/myapp",
+                                    "status": "connected",
+                                    "repo_id": "v_1a2b3c4d",
+                                    "webhook_id": "987"}]}),
+         "401": _err401(), "403": _err403(), "429": _err429(),
+     })
+
+_doc("DELETE", "/api/vcs/connections/{provider}",
+     tag="VCS",
+     summary="Disconnect GitHub/GitLab account",
+     description=("Deletes the stored OAuth token. Linked repos stay "
+                  "registered and their webhooks keep working. Member+."),
+     auth="key", min_role="member", org_scope=True, rate_limit="10/minute",
+     params=[_param("provider", "path", "string", "github|gitlab.", True,
+                    example="github")],
+     request_body=None,
+     responses={
+         "200": _resp("Disconnection receipt.", {"disconnected": True}),
+         "401": _err401(), "403": _err403(), "429": _err429(),
+     })
+
 # ============================ Webhooks (public receivers) ==================
 
 _doc("POST", "/api/webhooks/github",
@@ -1514,10 +1630,14 @@ _doc("POST", "/api/webhooks/github",
 
 _doc("POST", "/api/webhooks/gitlab",
      tag="Webhooks",
-     summary="GitLab push receiver",
-     description=("Public receiver for GitLab push webhooks. Verified with "
-                  "the repo's token (X-Gitlab-Token). Same "
-                  "acknowledge-or-queue semantics as the GitHub receiver."),
+     summary="GitLab push/MR receiver",
+     description=("Public receiver for GitLab push and merge_request "
+                  "webhooks. Verified with the repo's token "
+                  "(X-Gitlab-Token). Same acknowledge-or-queue semantics "
+                  "as the GitHub receiver; MRs (open/reopen/update) "
+                  "targeting the watched branch scan the head commit and "
+                  "the result is posted as an MR note when a gitlab_token "
+                  "or OAuth connection is available."),
      auth="public", min_role=None, org_scope=False, rate_limit="60/minute",
      params=[],
      request_body=_body("Raw GitLab push event JSON.",
