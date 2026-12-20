@@ -391,5 +391,5 @@ def test_checkout_400_on_bad_tier(monkeypatch):
 def test_entry_for_tier_cycle(monkeypatch):
     monkeypatch.setenv("DODO_PRODUCT_MAP", json.dumps(PRODUCT_MAP))
     pid, plan = dp.entry_for_tier_cycle("advanced", "annual")
-    assert pid == "pdt_test_aa" and plan == "team"
+    assert pid == "pdt_test_aa" and plan == "advanced"
     assert dp.entry_for_tier_cycle("nope", "monthly") is None
