@@ -382,6 +382,104 @@
     .stat-card { padding: 0.7rem 0.9rem; }
     .stat-num { font-size: 1.25rem; }
   }
+  /* ---------- تقرير الفحص الغني (تبويب الأمن) ---------- */
+  .sec-panels { display: grid; gap: 1rem; margin-bottom: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); }
+  .sec-panel { background: linear-gradient(180deg, rgba(26,34,48,.75), rgba(17,22,31,.85));
+    border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow);
+    padding: 1.1rem 1.2rem; min-width: 0; }
+  .sec-panel h3 { margin-bottom: 0.9rem; font-size: 1.02rem; }
+  .sec-donut-wrap { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
+  .sec-donut { flex: 0 0 auto; width: 150px; height: 150px; }
+  .sec-legend { flex: 1 1 10rem; min-width: 0; display: grid; gap: 0.45rem; }
+  .sec-legend-row { display: flex; align-items: center; gap: 0.55rem; min-width: 0;
+    font-size: 0.92rem; flex-wrap: wrap; }
+  .sec-dot { flex: none; width: 14px; height: 14px; border-radius: 50%;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.25); }
+  .sec-legend-row .sec-lbl { color: var(--muted); }
+  .sec-legend-row .sec-cnt { font-weight: 800; font-size: 1.05rem; }
+  .sec-pct { color: var(--muted); font-size: 0.82rem; background: var(--bg3);
+    border: 1px solid var(--border); border-radius: 999px; padding: 0.05rem 0.55rem; }
+  .sec-big-nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));
+    gap: 0.8rem; margin-bottom: 1rem; }
+  .sec-bignum { background: var(--bg3); border: 1px solid var(--border); border-radius: 14px;
+    padding: 0.9rem; text-align: center; min-width: 0; }
+  .sec-bignum .sec-num { font-size: 1.9rem; font-weight: 800; color: var(--accent);
+    overflow-wrap: anywhere; }
+  .sec-bignum .sec-lbl { color: var(--muted); font-size: 0.82rem; margin-top: 0.2rem; }
+  .sec-scan-states { display: grid; gap: 0.8rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100px, 100%), 1fr)); }
+  .sec-scan-state { border: 1px solid var(--border); border-radius: 14px; padding: 0.8rem;
+    text-align: center; background: rgba(10,14,20,.45); min-width: 0; }
+  .sec-scan-state .sec-num { font-size: 1.6rem; font-weight: 800; }
+  .sec-scan-state .sec-lbl { color: var(--muted); font-size: 0.8rem; margin-top: 0.15rem; }
+  .sec-bars { display: grid; gap: 0.65rem; }
+  .sec-bar-row { display: flex; align-items: center; gap: 0.6rem; min-width: 0; }
+  .sec-bar-lbl { flex: 0 0 4.6rem; color: var(--muted); font-size: 0.86rem; }
+  .sec-bar-track { flex: 1 1 auto; min-width: 0; height: 14px; border-radius: 999px;
+    background: var(--bg3); border: 1px solid var(--border); overflow: hidden; }
+  .sec-bar-fill { height: 100%; border-radius: 999px; min-width: 0; }
+  .sec-bar-cnt { flex: none; font-weight: 800; min-width: 1.6rem; text-align: end; }
+  .sec-triage-grid { display: grid; gap: 0.8rem; margin-top: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr)); }
+  .sec-triage-card { border: 1px solid var(--border); border-top: 3px solid var(--muted);
+    border-radius: 14px; padding: 0.8rem 0.6rem; text-align: center;
+    background: rgba(10,14,20,.45); min-width: 0; }
+  .sec-triage-card .sec-num { font-size: 1.55rem; font-weight: 800; }
+  .sec-triage-card .sec-lbl { color: var(--muted); font-size: 0.8rem; margin-top: 0.15rem;
+    overflow-wrap: anywhere; }
+  .sec-filters { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;
+    margin-bottom: 1rem; }
+  .sec-filters .filter-btn { min-height: 40px; }
+  .sec-select { background: var(--bg3); color: var(--text); border: 1px solid var(--border);
+    border-radius: 999px; padding: 0.45rem 0.9rem; font-size: 0.9rem; min-height: 40px;
+    max-width: 100%; min-width: 0; }
+  .sec-finding { background: rgba(10,14,20,.45); border: 1px solid var(--border);
+    border-radius: 14px; margin-bottom: 0.6rem; min-width: 0; overflow: hidden; }
+  .sec-finding summary { cursor: pointer; padding: 0.8rem 1rem; display: flex;
+    flex-wrap: wrap; gap: 0.45rem 0.7rem; align-items: center; min-height: 44px;
+    list-style: none; min-width: 0; }
+  .sec-finding summary::-webkit-details-marker { display: none; }
+  .sec-finding summary::after { content: "▾"; color: var(--muted); margin-inline-start: auto; }
+  .sec-finding[open] summary::after { content: "▴"; }
+  .sec-f-sev { flex: none; font-weight: 800; font-size: 0.8rem; padding: 0.18rem 0.65rem;
+    border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; }
+  .sec-f-loc { font-family: Consolas, monospace; font-size: 0.84rem; color: var(--accent2);
+    overflow-wrap: anywhere; min-width: 0; }
+  .sec-f-rule { color: var(--muted); font-size: 0.84rem; overflow-wrap: anywhere; min-width: 0; }
+  .sec-f-body { padding: 0 1rem 1rem; border-top: 1px dashed var(--border); min-width: 0; }
+  .sec-f-body h4 { margin: 1rem 0 0.45rem; font-size: 0.95rem; color: var(--accent); }
+  .sec-f-body p { line-height: 1.8; overflow-wrap: anywhere; }
+  .sec-f-meta { display: grid; gap: 0.3rem; margin-top: 0.8rem; font-size: 0.88rem; }
+  .sec-f-meta .sec-k { color: var(--muted); }
+  .sec-f-meta code { overflow-wrap: anywhere; }
+  .sec-src { display: inline-block; color: var(--muted); font-size: 0.75rem;
+    border: 1px solid var(--border); border-radius: 999px; padding: 0.05rem 0.55rem;
+    margin-inline-start: 0.4rem; vertical-align: middle; overflow-wrap: anywhere; }
+  .sec-steps { padding-inline-start: 1.4rem; line-height: 1.85; }
+  .sec-steps li { overflow-wrap: anywhere; }
+  .sec-diff { max-width: 100%; }
+  .sec-none { color: var(--muted); font-size: 0.88rem; }
+  .sec-rescan-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;
+    margin-bottom: 0.8rem; }
+  .sec-rescan-btn { min-height: 40px; }
+  .sec-rescan-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .sec-rescan-note { color: var(--amber); font-size: 0.85rem; line-height: 1.7;
+    margin-bottom: 0.8rem; overflow-wrap: anywhere; }
+  .sec-rescan-status { font-size: 0.9rem; margin-bottom: 0.8rem; overflow-wrap: anywhere; }
+  .sec-rescan-status:empty { margin-bottom: 0; }
+  .sec-proj-rescan { margin-top: 0.45rem; }
+  @media (max-width: 640px) {
+    .sec-panel { padding: 0.95rem; }
+    .sec-donut-wrap { justify-content: center; }
+    .sec-legend { flex-basis: 100%; }
+    .sec-bar-lbl { flex-basis: 3.9rem; font-size: 0.82rem; }
+    .sec-finding summary { padding: 0.7rem 0.8rem; }
+    .sec-f-body { padding: 0 0.8rem 0.9rem; }
+    .sec-select { flex: 1 1 100%; }
+    .sec-rescan-btn { flex: 1 1 auto; }
+    .sec-proj-rescan .sec-rescan-btn { width: 100%; white-space: normal; }
+  }
 </style>
 </head>
 <body>
@@ -1340,6 +1438,47 @@ const I18N = {
   "sec.triage_fixed": "مُصلح يدوياً",
   "sec.triage_false_positive": "إيجابي كاذب",
   "sec.triage_accepted_risk": "مخاطرة مقبولة",
+  "secr.dist": "توزيع الثغرات حسب الخطورة",
+  "secr.total_findings": "مجموع الثغرات",
+  "secr.total_targets": "مجموع الأهداف",
+  "secr.scans_running": "فحوصات جارية",
+  "secr.scans_waiting": "فحوصات منتظرة",
+  "secr.scans_done": "فحوصات مكتملة",
+  "secr.scans_failed": "فحوصات فاشلة",
+  "secr.open_by_sev": "ثغرات مفتوحة حسب الخطورة",
+  "secr.triage_title": "حالات الفرز",
+  "secr.tri_open": "مفتوح",
+  "secr.tri_in_progress": "قيد الإصلاح",
+  "secr.tri_fixed": "مُصلح",
+  "secr.tri_false_positive": "إيجابي كاذب",
+  "secr.tri_accepted_risk": "مخاطرة مقبولة",
+  "secr.findings_title": "🔎 تفاصيل الثغرات",
+  "secr.filter_all": "الكل",
+  "secr.filter_triage": "حالة الفرز",
+  "secr.findings_empty": "لا ثغرات في آخر فحص لكل مشروع — نظيف 🎉",
+  "secr.findings_empty_filter": "لا ثغرات تطابق هذا الفلتر.",
+  "secr.cause": "سبب الثغرة",
+  "secr.cause_none": "لا شرح سبب متاح لهذه الثغرة بعد.",
+  "secr.repro": "إعادة إنتاج آمنة",
+  "secr.repro_none": "لا خطوات إعادة إنتاج متاحة لهذه الثغرة بعد.",
+  "secr.fix": "اقتراح الإصلاح",
+  "secr.fix_none": "لا اقتراح إصلاح متاح بعد — ولّده بزر اقتراح الإصلاح بالذكاء الاصطناعي.",
+  "secr.fix_no_diff": "لا يوجد diff قبل/بعد لهذا الاقتراح — لا نخترع واحداً؛ طبّق النص أعلاه يدوياً ثم أعد الفحص.",
+  "secr.source": "المصدر",
+  "secr.tool_rule": "الأداة / القاعدة",
+  "secr.location": "الملف والسطر والعمود",
+  "secr.target": "الهدف",
+  "secr.message": "الرسالة",
+  "secr.ai_verdict": "حكم الذكاء الاصطناعي",
+  "secr.triage_status": "حالة الفرز",
+  "secr.rescan": "🔁 إعادة الفحص بعد الإصلاح",
+  "secr.rescan_need_key": "إعادة الفحص معطّلة: جلسة كلمة سر اللوحة للقراءة فقط، ويلزم مفتاح API محفوظ بالأعلى لتشغيل فحص جديد.",
+  "secr.rescan_starting": "⏳ جارٍ بدء إعادة الفحص…",
+  "secr.rescan_waiting": "⏳ إعادة الفحص منتظرة في الطابور…",
+  "secr.rescan_running": "⏳ إعادة الفحص جارية الآن…",
+  "secr.rescan_done": "✅ اكتملت إعادة الفحص — حُدّثت اللوحات والثغرات أدناه.",
+  "secr.rescan_failed": "❌ فشلت إعادة الفحص — حُدّثت اللوحات بالحالة الحالية.",
+  "secr.rescan_poll_err": "تعذّر متابعة حالة إعادة الفحص: ",
   "nav.scans": "📋 الفحوصات",
   "nav.trends": "📈 التطور",
   "nav.sched": "⏰ الجدولة",
@@ -2096,6 +2235,47 @@ const I18N = {
   "sec.triage_fixed": "Marked fixed",
   "sec.triage_false_positive": "False positive",
   "sec.triage_accepted_risk": "Accepted risk",
+  "secr.dist": "Findings by severity",
+  "secr.total_findings": "Total findings",
+  "secr.total_targets": "Total targets",
+  "secr.scans_running": "Running scans",
+  "secr.scans_waiting": "Waiting scans",
+  "secr.scans_done": "Completed scans",
+  "secr.scans_failed": "Failed scans",
+  "secr.open_by_sev": "Open findings by severity",
+  "secr.triage_title": "Triage status",
+  "secr.tri_open": "Open",
+  "secr.tri_in_progress": "In progress",
+  "secr.tri_fixed": "Fixed",
+  "secr.tri_false_positive": "False Positive",
+  "secr.tri_accepted_risk": "Accepted risk",
+  "secr.findings_title": "🔎 Finding details",
+  "secr.filter_all": "All",
+  "secr.filter_triage": "Triage status",
+  "secr.findings_empty": "No findings in the latest scan per project — clean 🎉",
+  "secr.findings_empty_filter": "No findings match this filter.",
+  "secr.cause": "Why this is a vulnerability",
+  "secr.cause_none": "No cause explanation is available for this finding yet.",
+  "secr.repro": "Safe reproduction",
+  "secr.repro_none": "No reproduction steps are available for this finding yet.",
+  "secr.fix": "Suggested fix",
+  "secr.fix_none": "No fix suggestion yet — generate one with the AI fix button.",
+  "secr.fix_no_diff": "No before/after diff exists for this suggestion — we will not invent one; apply the text above manually, then rescan.",
+  "secr.source": "Source",
+  "secr.tool_rule": "Tool / rule",
+  "secr.location": "File, line and column",
+  "secr.target": "Target",
+  "secr.message": "Message",
+  "secr.ai_verdict": "AI verdict",
+  "secr.triage_status": "Triage status",
+  "secr.rescan": "🔁 Rescan after fixing",
+  "secr.rescan_need_key": "Rescan is disabled: the dashboard-password session is read-only, and a saved API key above is required to start a new scan.",
+  "secr.rescan_starting": "⏳ Starting the rescan…",
+  "secr.rescan_waiting": "⏳ Rescan is waiting in the queue…",
+  "secr.rescan_running": "⏳ Rescan is running now…",
+  "secr.rescan_done": "✅ Rescan finished — panels and findings below are refreshed.",
+  "secr.rescan_failed": "❌ Rescan failed — panels show the current state.",
+  "secr.rescan_poll_err": "Could not follow the rescan status: ",
   "nav.scans": "📋 Scans",
   "nav.trends": "📈 Trends",
   "nav.sched": "⏰ Schedules",
@@ -2872,6 +3052,9 @@ function showView(name) {
 const SEC_SEVS = ["critical", "high", "medium", "low"];
 const SEC_COLOR = { critical: "#f85149", high: "#fb923c", medium: "#d29922", low: "#58a6ff" };
 
+let secFindSev = "", secFindTriage = "";
+let secRescanTimer = null, secRescanBusy = false;
+
 async function loadSecurityOverview() {
   const wrap = document.getElementById("sec-wrap");
   let data;
@@ -2882,27 +3065,110 @@ async function loadSecurityOverview() {
     return;
   }
   wrap.innerHTML =
+    renderSecPanels(data.summary) +
     renderSecCards(data.summary) +
     renderSecTrend(data.trend) +
     renderSecProjects(data.projects) +
-    renderSecRecent(data.recent_scans);
+    renderSecRecent(data.recent_scans) +
+    renderSecFindingsShell();
+  loadSecFindings();
 }
 
 function renderSecCards(s) {
-  const sev = s.by_severity || {};
   const card = (num, lbl, color) =>
     `<div class="card"><div class="num" style="color:${color}">${num}</div><div class="lbl">${lbl}</div></div>`;
   return `<div class="cards">` +
-    SEC_SEVS.map(k => card(sev[k] || 0, t("sec." + k), SEC_COLOR[k])).join("") +
-    card(s.open_findings, t("sec.open"), "var(--accent)") +
-    card(s.projects, t("sec.projects"), "var(--text)") +
-    card(s.scans_done, t("sec.scans_done"), "var(--text)") +
-    `</div>` +
-    `<div class="cards">` +
     card("+" + s.changes.new, t("sec.changes") + " — " + t("sec.new"), "var(--amber)") +
     card("−" + s.changes.fixed, t("sec.changes") + " — " + t("sec.fixed"), "var(--green)") +
     card(s.changes.persisting, t("sec.changes") + " — " + t("sec.persisting"), "var(--muted)") +
     `</div>`;
+}
+
+function secFmtPct(v) {
+  const n = Math.round((Number(v) || 0) * 10) / 10;
+  return (Number.isInteger(n) ? n : n.toFixed(1)) + "%";
+}
+
+function renderSecPanels(s) {
+  const sev = s.by_severity || {};
+  const total = SEC_SEVS.reduce((a, k) => a + (sev[k] || 0), 0);
+  const pct = {};
+  SEC_SEVS.forEach(k => {
+    pct[k] = (s.severity_percent && s.severity_percent[k] != null)
+      ? Number(s.severity_percent[k]) || 0
+      : (total ? (sev[k] || 0) * 100 / total : 0);
+  });
+  /* دونات SVG: مقاطع stroke-dasharray على دائرة واحدة */
+  const R = 54, C = 2 * Math.PI * R;
+  let acc = 0, segs = "";
+  if (!total) {
+    segs = `<circle cx="75" cy="75" r="${R}" fill="none" stroke="#2a3446" stroke-width="22"/>`;
+  } else {
+    for (const k of SEC_SEVS) {
+      const frac = Math.max(0, Math.min(100, pct[k])) / 100;
+      if (frac > 0) {
+        segs += `<circle cx="75" cy="75" r="${R}" fill="none" stroke="${SEC_COLOR[k]}" ` +
+          `stroke-width="22" stroke-dasharray="${(frac * C).toFixed(2)} ${C.toFixed(2)}" ` +
+          `stroke-dashoffset="${(-acc * C).toFixed(2)}" transform="rotate(-90 75 75)">` +
+          `<title>${esc(t("sec." + k))}: ${sev[k] || 0} (${secFmtPct(pct[k])})</title></circle>`;
+      }
+      acc += frac;
+    }
+  }
+  const donut = `<svg class="sec-donut" viewBox="0 0 150 150" role="img" ` +
+    `aria-label="${esc(t("secr.dist"))}">${segs}` +
+    `<text x="75" y="72" text-anchor="middle" fill="#eef2f7" font-size="26" font-weight="800">${total}</text>` +
+    `<text x="75" y="92" text-anchor="middle" fill="#8b98ab" font-size="10">${esc(t("secr.total_findings"))}</text></svg>`;
+  const legend = SEC_SEVS.map(k =>
+    `<div class="sec-legend-row"><span class="sec-dot" style="background:${SEC_COLOR[k]}"></span>` +
+    `<span class="sec-lbl">${t("sec." + k)}</span>` +
+    `<span class="sec-cnt" style="color:${SEC_COLOR[k]}">${sev[k] || 0}</span>` +
+    `<span class="sec-pct" dir="ltr">${secFmtPct(pct[k])}</span></div>`).join("");
+  const distPanel = `<div class="sec-panel"><h3>${t("secr.dist")}</h3>` +
+    `<div class="sec-donut-wrap">${donut}<div class="sec-legend">${legend}</div></div></div>`;
+
+  const targets = s.targets != null ? s.targets : (s.projects || 0);
+  const state = (num, lbl, color, spin) =>
+    `<div class="sec-scan-state"><div class="sec-num" style="color:${color}">` +
+    `${spin && num ? `<span class="spinner"></span> ` : ""}${num || 0}</div>` +
+    `<div class="sec-lbl">${lbl}</div></div>`;
+  const totalsPanel = `<div class="sec-panel"><h3>${t("secr.total_findings")} / ${t("secr.total_targets")}</h3>` +
+    `<div class="sec-big-nums">` +
+    `<div class="sec-bignum"><div class="sec-num">${total}</div><div class="sec-lbl">${t("secr.total_findings")}</div></div>` +
+    `<div class="sec-bignum"><div class="sec-num" style="color:var(--accent2)">${targets}</div><div class="sec-lbl">${t("secr.total_targets")}</div></div>` +
+    `</div><div class="sec-scan-states">` +
+    state(s.scans_running, t("secr.scans_running"), "var(--blue)", true) +
+    state(s.scans_waiting, t("secr.scans_waiting"), "var(--muted)", false) +
+    state(s.scans_done, t("secr.scans_done"), "var(--green)", false) +
+    (s.scans_failed ? state(s.scans_failed, t("secr.scans_failed"), "var(--red)", false) : "") +
+    `</div></div>`;
+
+  const open = s.open_by_severity || {};
+  const maxOpen = Math.max(1, ...SEC_SEVS.map(k => open[k] || 0));
+  const bars = SEC_SEVS.map(k => {
+    const v = open[k] || 0;
+    const w = v ? Math.max(2, Math.round(v * 100 / maxOpen)) : 0;
+    return `<div class="sec-bar-row"><span class="sec-bar-lbl">${t("sec." + k)}</span>` +
+      `<span class="sec-bar-track"><span class="sec-bar-fill" ` +
+      `style="display:block;width:${w}%;background:${SEC_COLOR[k]}"></span></span>` +
+      `<span class="sec-bar-cnt" style="color:${SEC_COLOR[k]}">${v}</span></div>`;
+  }).join("");
+  const tri = s.triage || {};
+  const triDefs = [
+    ["open", "var(--blue)"], ["in_progress", "var(--amber)"],
+    ["fixed", "var(--green)"], ["false_positive", "#3fb950"],
+    ["accepted_risk", "var(--red)"]
+  ];
+  const triCards = triDefs.map(([k, color]) =>
+    `<div class="sec-triage-card" style="border-top-color:${color}">` +
+    `<div class="sec-num" style="color:${color}">${tri[k] || 0}</div>` +
+    `<div class="sec-lbl">${t("secr.tri_" + k)}</div></div>`).join("");
+  const openPanel = `<div class="sec-panel"><h3>${t("secr.open_by_sev")}</h3>` +
+    `<div class="sec-bars">${bars}</div>` +
+    `<h3 style="margin-top:1.1rem">${t("secr.triage_title")}</h3>` +
+    `<div class="sec-triage-grid">${triCards}</div></div>`;
+
+  return `<div class="sec-panels">${distPanel}${totalsPanel}${openPanel}</div>`;
 }
 
 function renderSecTrend(points) {
@@ -2978,8 +3244,10 @@ function renderSecProjects(projects) {
         .map(k => `${t("sec.triage_" + k)}: ${p.triage[k]}`);
       triage = parts.length ? esc(parts.join(" · ")) : "—";
     }
+    const rescan = (p.latest_scan && p.latest_scan.id)
+      ? `<div class="sec-proj-rescan">${secRescanBtn(p.latest_scan.id)}</div>` : "";
     return `<tr>
-      <td><b>${esc(name)}</b>${sub}</td>
+      <td><b>${esc(name)}</b>${sub}${rescan}</td>
       <td>${last}</td>
       <td><b>${p.latest_scan ? p.latest_scan.total : "—"}</b></td>
       ${sevCells}
@@ -2988,7 +3256,9 @@ function renderSecProjects(projects) {
       <td>${triage}</td>
     </tr>`;
   }).join("");
-  return `<div style="overflow-x:auto;margin-bottom:1.5rem"><table><thead><tr>` +
+  return secRescanNote() +
+    `<div class="sec-rescan-status" aria-live="polite"></div>` +
+    `<div style="overflow-x:auto;margin-bottom:1.5rem"><table><thead><tr>` +
     `<th>${t("sec.th_project")}</th><th>${t("sec.th_last")}</th><th>${t("sec.th_total")}</th>` +
     SEC_SEVS.map(k => `<th style="color:${SEC_COLOR[k]}">${t("sec." + k)}</th>`).join("") +
     `<th>${t("sec.th_fix")}</th><th>${t("sec.changes")}</th><th>${t("sec.th_triage")}</th>` +
@@ -3015,6 +3285,215 @@ function renderSecRecent(scans) {
     `<th>${t("th.date")}</th><th>${t("th.target")}</th><th>${t("th.status")}</th>` +
     `<th>${t("sec.th_total")}</th><th>${SEC_SEVS.map(k => t("sec." + k)).join(" / ")}</th>` +
     `</tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+/* ---------- تفاصيل الثغرات + إعادة الفحص ---------- */
+function secRescanBtn(scanId, suffix) {
+  const noKey = !getKey();
+  const dis = (noKey || secRescanBusy) ? " disabled" : "";
+  const title = noKey ? ` title="${esc(t("secr.rescan_need_key"))}"` : "";
+  return `<button class="btn-small sec-rescan-btn" data-sec-rescan="${esc(scanId)}"${dis}${title} ` +
+    `onclick="secRescan(this.dataset.secRescan)">${t("secr.rescan")}${suffix ? " — " + esc(suffix) : ""}</button>`;
+}
+
+function secRescanNote() {
+  return getKey() ? "" : `<p class="sec-rescan-note">🔒 ${t("secr.rescan_need_key")}</p>`;
+}
+
+function secSetRescanStatus(html) {
+  document.querySelectorAll(".sec-rescan-status")
+    .forEach(el => { el.innerHTML = html; });
+}
+
+function secSyncRescanBtns() {
+  document.querySelectorAll("[data-sec-rescan]").forEach(b => {
+    b.disabled = secRescanBusy || !getKey();
+  });
+}
+
+async function secRescan(scanId) {
+  if (!scanId || secRescanBusy || !getKey()) return;
+  secRescanBusy = true;
+  secSyncRescanBtns();
+  secSetRescanStatus(`<span class="spinner"></span> ${t("secr.rescan_starting")}`);
+  let started;
+  try {
+    started = await api(`/scans/${encodeURIComponent(scanId)}/rescan`, { method: "POST" });
+  } catch (e) {
+    /* 409/401 وغيرها: نص الخادم الصادق كما هو */
+    secRescanBusy = false;
+    secSyncRescanBtns();
+    secSetRescanStatus(`<div class="notice">⚠️ ${esc(e.message)}</div>`);
+    return;
+  }
+  const newId = started.scan_id || scanId;
+  secSetRescanStatus(`<span class="spinner"></span> ` +
+    t(started.status === "running" ? "secr.rescan_running" : "secr.rescan_waiting"));
+  let errs = 0;
+  clearInterval(secRescanTimer);
+  secRescanTimer = setInterval(async () => {
+    let s;
+    try { s = await api(`/scans/${encodeURIComponent(newId)}`); }
+    catch (e) {
+      if (++errs >= 3) {
+        clearInterval(secRescanTimer);
+        secRescanBusy = false;
+        secSyncRescanBtns();
+        secSetRescanStatus(`<div class="notice">⚠️ ${t("secr.rescan_poll_err")}${esc(e.message)}</div>`);
+      }
+      return;
+    }
+    errs = 0;
+    if (s.status === "done" || s.status === "failed") {
+      clearInterval(secRescanTimer);
+      secRescanBusy = false;
+      await loadSecurityOverview();
+      secSetRescanStatus(t(s.status === "done" ? "secr.rescan_done" : "secr.rescan_failed"));
+    } else {
+      secSetRescanStatus(`<span class="spinner"></span> ` +
+        t(s.status === "running" ? "secr.rescan_running" : "secr.rescan_waiting"));
+    }
+  }, 3000);
+}
+
+function renderSecFindingsShell() {
+  const sevBtn = (v, lbl, color) =>
+    `<button class="filter-btn${secFindSev === v ? " active" : ""}" data-sec-sev="${v}" ` +
+    `onclick="setSecFindSev(this.dataset.secSev)">` +
+    `${color ? `<span style="color:${color}">●</span> ` : ""}${lbl}</button>`;
+  const triOpts = ["", "open", "in_progress", "fixed", "false_positive", "accepted_risk"]
+    .map(v => `<option value="${v}"${secFindTriage === v ? " selected" : ""}>` +
+      `${v ? t("secr.tri_" + v) : t("secr.filter_all")}</option>`).join("");
+  return `<div class="sec-panel" style="margin-top:1.5rem"><h3>${t("secr.findings_title")}</h3>` +
+    `<div id="sec-find-rescans"></div>` +
+    `<div class="sec-rescan-status" aria-live="polite"></div>` +
+    `<div class="sec-filters">` +
+    sevBtn("", t("secr.filter_all"), "") +
+    SEC_SEVS.map(k => sevBtn(k, t("sec." + k), SEC_COLOR[k])).join("") +
+    `<select class="sec-select" id="sec-find-triage" aria-label="${esc(t("secr.filter_triage"))}" ` +
+    `onchange="setSecFindTriage(this.value)">${triOpts}</select></div>` +
+    `<div id="sec-find-list"><p style="color:var(--muted)"><span class="spinner"></span> ${t("cmn.loading")}</p></div></div>`;
+}
+
+function setSecFindSev(v) {
+  secFindSev = v || "";
+  document.querySelectorAll("[data-sec-sev]").forEach(b =>
+    b.classList.toggle("active", b.dataset.secSev === secFindSev));
+  loadSecFindings();
+}
+
+function setSecFindTriage(v) {
+  secFindTriage = v || "";
+  loadSecFindings();
+}
+
+async function loadSecFindings() {
+  const list = document.getElementById("sec-find-list");
+  if (!list) return;
+  const qp = new URLSearchParams();
+  if (secFindSev) qp.set("severity", secFindSev);
+  if (secFindTriage) qp.set("triage_status", secFindTriage);
+  let data;
+  try {
+    data = await api("/security/findings" + (qp.toString() ? `?${qp}` : ""));
+  } catch (e) {
+    list.innerHTML = `<div class="notice">⚠️ ${esc(e.message)}</div>`;
+    return;
+  }
+  const findings = data.findings || [];
+  const names = {};
+  findings.forEach(f => { if (f.scan_id && f.target_name) names[f.scan_id] = f.target_name; });
+  const scanIds = [...new Set(data.scan_ids || findings.map(f => f.scan_id).filter(Boolean))];
+  const rEl = document.getElementById("sec-find-rescans");
+  if (rEl) {
+    rEl.innerHTML = scanIds.length
+      ? secRescanNote() + `<div class="sec-rescan-row">` +
+        scanIds.map(id => secRescanBtn(id, names[id] || "")).join("") + `</div>`
+      : "";
+  }
+  if (!findings.length) {
+    list.innerHTML = `<div class="empty"><p>` +
+      t(secFindSev || secFindTriage ? "secr.findings_empty_filter" : "secr.findings_empty") +
+      `</p></div>`;
+    return;
+  }
+  list.innerHTML = findings.map(renderSecFinding).join("");
+}
+
+function secPick(obj, arKey, enKey) {
+  if (!obj) return "";
+  return (LANG === "ar" ? (obj[arKey] || obj[enKey]) : (obj[enKey] || obj[arKey])) || "";
+}
+
+function secSrcChip(source) {
+  return source
+    ? `<span class="sec-src">${t("secr.source")}: ${esc(source)}</span>` : "";
+}
+
+function renderSecFinding(f) {
+  const sev = f.severity_folded || f.severity || "";
+  const color = SEC_COLOR[sev] || "var(--muted)";
+  const sevLbl = SEC_SEVS.includes(sev) ? t("sec." + sev) : esc(f.severity || sev);
+  const base = f.file ? String(f.file).split("/").pop() : "—";
+  const locShort = base + (f.line != null ? ":" + f.line : "");
+  const locFull = (f.file || "—") + (f.line != null ? ":" + f.line : "") +
+    (f.col != null ? ":" + f.col : "");
+  const tri = f.triage_status || "open";
+  const cause = secPick(f.cause, "text_ar", "text_en");
+  const steps = (LANG === "ar"
+    ? ((f.reproduction || {}).steps_ar || (f.reproduction || {}).steps_en)
+    : ((f.reproduction || {}).steps_en || (f.reproduction || {}).steps_ar)) || [];
+  const fixText = secPick(f.fix, "text_ar", "text_en");
+  const fixDiff = (f.fix || {}).diff || "";
+  const hasFix = !!(fixText || fixDiff);
+  const fid = Number(f.id) || 0;
+  const noKey = !getKey();
+  const ai = f.ai_verdict
+    ? `<div><span class="sec-k">${t("secr.ai_verdict")}:</span> ` +
+      `${esc(VERDICT_AR[f.ai_verdict] || f.ai_verdict)}` +
+      (f.ai_confidence != null
+        ? ` (${Math.round(Number(f.ai_confidence) * 100)}%)` : "") + `</div>`
+    : "";
+  const checks = (f.fix || {}).checks || {};
+  const checksHtml = (typeof checks.applies === "boolean" ||
+      typeof checks.syntax_ok === "boolean")
+    ? `<p class="sec-none">${t("fix.checks")}: ${t("fix.applies")} ${checks.applies ? "✅" : "❌"} · ` +
+      `${t("fix.syntax")} ${checks.syntax_ok ? "✅" : "❌"}` +
+      ((f.fix || {}).confidence != null
+        ? ` · ${t("fix.conf")}: ${Math.round(Number(f.fix.confidence) * 100)}%` : "") + `</p>`
+    : "";
+  return `<details class="sec-finding"><summary>` +
+    `<span class="sec-f-sev" style="color:${color}">${sevLbl}</span>` +
+    `<span class="sec-f-loc" dir="ltr">${esc(locShort)}</span>` +
+    `<span class="sec-f-rule" dir="ltr">${esc(f.rule_id || "")}</span>` +
+    (f.target_name ? `<span class="sec-f-rule">${esc(f.target_name)}</span>` : "") +
+    `<span class="triage t-${esc(tri)}">${esc(t("secr.tri_" + tri) === "secr.tri_" + tri ? tri : t("secr.tri_" + tri))}</span>` +
+    `</summary><div class="sec-f-body">` +
+    `<div class="sec-f-meta">` +
+    `<div><span class="sec-k">${t("secr.tool_rule")}:</span> <code dir="ltr">${esc(f.tool || "—")} / ${esc(f.rule_id || "—")}</code></div>` +
+    `<div><span class="sec-k">${t("secr.location")}:</span> <code dir="ltr">${esc(locFull)}</code></div>` +
+    (f.target_name ? `<div><span class="sec-k">${t("secr.target")}:</span> ${esc(f.target_name)}</div>` : "") +
+    `<div><span class="sec-k">${t("secr.triage_status")}:</span> ${esc(t("secr.tri_" + tri) === "secr.tri_" + tri ? tri : t("secr.tri_" + tri))}</div>` +
+    ai + `</div>` +
+    (f.message ? `<h4>${t("secr.message")}</h4><p>${esc(f.message)}</p>` : "") +
+    `<h4>${t("secr.cause")}${secSrcChip((f.cause || {}).source)}</h4>` +
+    (cause ? `<p>${esc(cause)}</p>` : `<p class="sec-none">${t("secr.cause_none")}</p>`) +
+    `<h4>${t("secr.repro")}${secSrcChip((f.reproduction || {}).source)}</h4>` +
+    (steps.length
+      ? `<ol class="sec-steps">${steps.map(st => `<li>${esc(st)}</li>`).join("")}</ol>`
+      : `<p class="sec-none">${t("secr.repro_none")}</p>`) +
+    `<h4>${t("secr.fix")}${secSrcChip((f.fix || {}).source)}</h4>` +
+    (fixText ? `<p>${esc(fixText)}</p>` : "") +
+    ((f.fix || {}).caveats ? `<div class="notice">⚠️ ${esc(f.fix.caveats)}</div>` : "") +
+    (fixDiff
+      ? `<pre class="diff sec-diff">${esc(fixDiff)}</pre>`
+      : `<p class="warn">${hasFix ? t("secr.fix_no_diff") : t("secr.fix_none")}</p>`) +
+    checksHtml +
+    `<div class="sec-rescan-row" style="margin-top:0.8rem">` +
+    `<button class="btn-small sec-rescan-btn" onclick="askFix(${fid}, ${hasFix ? 1 : 0})"` +
+    (noKey ? ` disabled title="${esc(t("secr.rescan_need_key"))}"` : "") +
+    `>${hasFix ? t("detail.view_fix") : t("detail.ask_fix")}</button></div>` +
+    `</div></details>`;
 }
 
 /* ---------- شهادات الأمان ---------- */
