@@ -3485,6 +3485,59 @@ _doc("POST", "/api/subscription/cancel",
          "401": _err401(), "403": _err403(), "429": _err429(),
      })
 
+_doc("POST", "/api/subscription/resume",
+     tag="Billing", summary="Resume a canceled subscription",
+     description="Undo an instant cancel while the paid/trial period "
+                 "is still running. 409 when nothing to resume.",
+     auth="key", min_role="owner", org_scope=True, rate_limit="10/minute",
+     params=[], request_body=None,
+     responses={"200": _resp("Resumed.", {"ok": True, "status": "active"}),
+                "401": _err401(), "403": _err403(), "429": _err429()})
+
+_doc("POST", "/api/subscription/change",
+     tag="Billing", summary="Request a plan change",
+     description="Returns honest payment instructions (Whish in "
+                 "Lebanon; card under Paddle verification). The plan "
+                 "changes only after payment is confirmed.",
+     auth="key", min_role="owner", org_scope=True, rate_limit="10/minute",
+     params=[],
+     request_body=_body("Requested tier/cycle.",
+                        {"tier": "pro", "cycle": "monthly"}),
+     responses={"200": _resp("Instructions.", {"ok": True,
+                                               "changed": False}),
+                "400": _err400("Unknown tier/cycle"),
+                "401": _err401(), "403": _err403(), "429": _err429()})
+
+_doc("GET", "/api/invoices",
+     tag="Billing", summary="List paid invoices",
+     description="Receipts for confirmed payments only (verified "
+                 "Whish activations and Paddle transactions).",
+     auth="key", min_role="viewer", org_scope=True,
+     rate_limit="600/minute", params=[], request_body=None,
+     responses={"200": _resp("Invoices.", {"invoices": []}),
+                "401": _err401(), "403": _err403(), "429": _err429()})
+
+_doc("GET", "/api/invoices/{invoice_id}/download",
+     tag="Billing", summary="Download an invoice",
+     description="Printable HTML receipt, org-scoped.",
+     auth="key", min_role="viewer", org_scope=True,
+     rate_limit="600/minute", params=[], request_body=None,
+     responses={"200": _resp("Invoice HTML.", {}),
+                "401": _err401(), "403": _err403(), "429": _err429()})
+
+_doc("POST", "/api/admin/whish-activate",
+     tag="Billing", summary="Activate a verified Whish payment",
+     description="Owner organization only. Activates the plan and "
+                 "issues the invoice; idempotent on ref.",
+     auth="key", min_role="owner", org_scope=True, rate_limit="30/minute",
+     params=[],
+     request_body=_body("Activation.",
+                        {"org_id": "org_x", "tier": "pro",
+                         "cycle": "monthly", "ref": "whish-ref"}),
+     responses={"200": _resp("Activated.", {"ok": True}),
+                "400": _err400("Missing fields"),
+                "401": _err401(), "403": _err403(), "429": _err429()})
+
 _doc("DELETE", "/api/account",
      tag="Billing",
      summary="Delete account and all data",
