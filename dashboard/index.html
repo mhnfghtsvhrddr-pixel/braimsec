@@ -393,6 +393,12 @@
       style="background: var(--bg3); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 0.45rem 0.7rem; font-size: 0.85rem; width: 11rem;"
       oninput="localStorage.setItem('braimsec_key', this.value.trim())">
     <script>document.getElementById('api-key').value = localStorage.getItem('braimsec_key') || '';</script>
+    <input id="dash-pass" type="password" autocomplete="current-password"
+      data-i18n-ph="hdr.dash_pass_ph" placeholder="كلمة سر اللوحة"
+      style="background: var(--bg3); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 0.45rem 0.7rem; font-size: 0.85rem; width: 9rem;"
+      onkeydown="if(event.key==='Enter')dashLogin()">
+    <button class="btn-ghost" id="dash-login-btn" onclick="dashLogin()"
+      style="padding:0.45rem 0.7rem;font-size:0.85rem" data-i18n="hdr.dash_login">دخول اللوحة</button>
     <button class="btn-ghost" id="lang-btn" onclick="toggleLang()"
       title="Language / اللغة" style="padding:0.45rem 0.7rem;font-size:0.85rem">🌐 EN</button>
     <button class="btn-ghost" data-i18n-title="hdr.wizard_title" onclick="obRestart()"
@@ -1182,14 +1188,23 @@ async function api(path, opts) {
   opts.headers = Object.assign({}, opts.headers, {
     "X-API-Key": getKey()
   });
+  // Main-dashboard password session (read-only, owner org): sent
+  // alongside the key; the gate honours it only for GET reads.
+  const dashSess = sessionStorage.getItem("braimsec_dashboard_session");
+  if (dashSess) opts.headers["X-Dashboard-Session"] = dashSess;
   const r = await fetch(API + path, opts);
   if (r.status === 401) {
     // Dead credential (expired/revoked session, rotated or deleted key):
     // drop it so the user is not stuck retrying the same invalid token.
-    localStorage.removeItem("braimsec_key");
-    const inp = document.getElementById("api-key");
-    if (inp) inp.value = "";
-    if (typeof refreshAuthBtn === "function") refreshAuthBtn();
+    if (dashSess && !getKey()) {
+      sessionStorage.removeItem("braimsec_dashboard_session");
+      refreshDashBtn();
+    } else {
+      localStorage.removeItem("braimsec_key");
+      const inp = document.getElementById("api-key");
+      if (inp) inp.value = "";
+      if (typeof refreshAuthBtn === "function") refreshAuthBtn();
+    }
   }
   if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || (t("err.http") + r.status)); }
   return r.json();
@@ -1200,6 +1215,51 @@ const fmtD = s => s ? s.slice(0, 10) : "—";
 const myPrefix = () => getKey().slice(0, 8);
 function getKey() { return (localStorage.getItem("braimsec_key") || "").trim(); }
 
+/* دخول اللوحة الرئيسية بكلمة سر (قراءة فقط، جلسة 8 ساعات بهالتبويب).
+   كلمة السر بتروح لموقعنا فقط وما بتتخزن؛ الجلسة بـsessionStorage. */
+function refreshDashBtn() {
+  const btn = document.getElementById("dash-login-btn");
+  if (!btn) return;
+  const inSess = !!sessionStorage.getItem("braimsec_dashboard_session");
+  btn.textContent = inSess ? t("hdr.dash_logout") : t("hdr.dash_login");
+  btn.onclick = inSess ? dashLogout : dashLogin;
+  const inp = document.getElementById("dash-pass");
+  if (inp) inp.style.display = inSess ? "none" : "";
+}
+async function dashLogin() {
+  const inp = document.getElementById("dash-pass");
+  const password = inp ? inp.value : "";
+  if (!password) return;
+  try {
+    const r = await fetch("/api/dashboard/login", { method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password }) });
+    if (r.status === 429) throw new Error(t("hdr.dash_rate"));
+    if (!r.ok) throw new Error(t("hdr.dash_bad"));
+    const j = await r.json();
+    sessionStorage.setItem("braimsec_dashboard_session", j.session);
+    if (inp) inp.value = "";
+    refreshDashBtn();
+    showView("security");
+  } catch (e) { alert(e.message); }
+}
+async function dashLogout() {
+  const sess = sessionStorage.getItem("braimsec_dashboard_session");
+  try {
+    await fetch("/api/dashboard/logout", { method: "POST",
+      headers: { "X-Dashboard-Session": sess || "" } });
+  } catch (e) {}
+  sessionStorage.removeItem("braimsec_dashboard_session");
+  refreshDashBtn();
+}
+document.addEventListener("DOMContentLoaded", refreshDashBtn);
+function authHeaders() {
+  const h = { "X-API-Key": getKey() };
+  const sess = sessionStorage.getItem("braimsec_dashboard_session");
+  if (sess) h["X-Dashboard-Session"] = sess;
+  return h;
+}
+
 /* ==================== i18n ==================== */
 const I18N = {
  "ar": {
@@ -1207,6 +1267,11 @@ const I18N = {
   "hdr.tagline": "منصة فحص الثغرات الأمنية للمؤسسات",
   "hdr.wizard_title": "إعادة معالج البداية",
   "hdr.login_title": "👤 دخول",
+  "hdr.dash_pass_ph": "كلمة سر اللوحة",
+  "hdr.dash_login": "دخول اللوحة",
+  "hdr.dash_logout": "خروج اللوحة",
+  "hdr.dash_bad": "كلمة سر اللوحة غلط، جرّب مرة تانية.",
+  "hdr.dash_rate": "محاولات كتيرة، استنى دقيقة وجرّب.",
   "nav.security": "🛡️ الأمن",
   "sec.title": "🛡️ لوحة التحكم الأمنية",
   "sec.desc": "مشاريعك وآخر فحص لكل واحد، الثغرات حسب الخطورة، حالة الإصلاح، والتغيرات بين آخر فحصين — كلها من بيانات فحوصاتك الفعلية.",
@@ -1923,6 +1988,11 @@ const I18N = {
   "hdr.tagline": "Enterprise vulnerability scanning platform",
   "hdr.wizard_title": "Restart the setup wizard",
   "hdr.login_title": "👤 Sign in",
+  "hdr.dash_pass_ph": "Dashboard password",
+  "hdr.dash_login": "Dashboard sign-in",
+  "hdr.dash_logout": "Dashboard sign-out",
+  "hdr.dash_bad": "Wrong dashboard password, try again.",
+  "hdr.dash_rate": "Too many attempts, wait a minute and retry.",
   "nav.security": "🛡️ Security",
   "sec.title": "🛡️ Security dashboard",
   "sec.desc": "Your projects with the latest scan for each, findings by severity, fix status, and changes between the last two scans — all from your real scan data.",
@@ -3130,7 +3200,7 @@ async function downloadPdf() {
   btn.disabled = true;
   try {
     const r = await fetch(API + `/scans/${currentScan}/report.pdf`, {
-      headers: { "X-API-Key": getKey() }
+      headers: authHeaders()
     });
     if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || (t("err.http") + r.status)); }
     const blob = await r.blob();
@@ -3148,7 +3218,7 @@ async function downloadSarif() {
   btn.disabled = true;
   try {
     const r = await fetch(API + `/scans/${currentScan}/sarif`, {
-      headers: { "X-API-Key": getKey() }
+      headers: authHeaders()
     });
     if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || (t("err.http") + r.status)); }
     const blob = await r.blob();
@@ -3345,7 +3415,7 @@ async function loadLeads() {
 }
 
 async function exportLeadsCsv() {
-  const r = await fetch(API + "/trial/leads.csv", { headers: { "X-API-Key": getKey() } });
+  const r = await fetch(API + "/trial/leads.csv", { headers: authHeaders() });
   if (!r.ok) { alert("HTTP " + r.status); return; }
   const blob = await r.blob();
   const a = document.createElement("a");
