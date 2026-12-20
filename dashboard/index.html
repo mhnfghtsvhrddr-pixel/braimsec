@@ -815,6 +815,34 @@ document.addEventListener('DOMContentLoaded', ()=>{ if(_resetToken) openAuthModa
       <button class="btn" data-i18n="vcs.new" onclick="openVcsModal()">+ ربط مستودع</button>
     </div>
     <p style="color: var(--muted); font-size: 0.9rem; margin: 0 0 1rem;" data-i18n="vcs.desc">ادفع كودك إلى الفرع المراقب فيُفحص تلقائياً، وتُرسل التنبيهات عند النتائج الجديدة.</p>
+    <h3 style="margin: 0 0 0.8rem;" data-i18n="vcs.oauth_h">🔐 ربط الحساب (OAuth)</h3>
+    <div id="vcs-connections" class="plan-grid" style="margin-bottom: 1.2rem;"></div>
+    <div id="vcs-select-wrap"></div>
+    <div class="panel">
+      <h3 data-i18n="vcs.manual_h">🛠️ الربط اليدوي (بدون ربط حساب)</h3>
+      <p style="color: var(--muted); font-size: 0.9rem; margin-bottom: 0.7rem;" data-i18n="vcs.manual_intro">بيشتغل دائماً حتى لو OAuth غير مهيأ — خمس خطوات:</p>
+      <ol style="line-height: 1.9; font-size: 0.92rem; padding-inline-start: 1.4rem;">
+        <li data-i18n="vcs.manual_s1">اضغط «+ ربط مستودع» فوق، اختر المزود (GitHub أو GitLab)، الصق رابط المستودع والفرع المراقب، واضغط «ربط».</li>
+        <li data-i18n="vcs.manual_s2">انسخ رابط الاستقبال (Payload URL) والسر اللي بيظهروا مرة وحدة بس — واحفظ السر بمكان آمن.</li>
+        <li data-i18n="vcs.manual_s3">GitHub: من المستودع روح Settings ← Webhooks ← Add webhook، الصق رابط الاستقبال بـPayload URL والسر بـSecret، خلّي Content type على application/json، وفعّل أحداث Push + Pull requests.</li>
+        <li data-i18n="vcs.manual_s4">GitLab: من المشروع روح Settings ← Webhooks، الصق رابط الاستقبال بـURL والسر بـSecret token، وفعّل Push events + Merge request events.</li>
+        <li data-i18n="vcs.manual_s5">كل push وكل PR/MR جديد أو محدّث بينفحص تلقائياً. التعليق على PR/MR بيحتاج token (github_token لـGitHub أو gitlab_token لـGitLab) أو ربط OAuth — بدونن الفحص بيشتغل بس بلا تعليق.</li>
+      </ol>
+    </div>
+    <div class="panel">
+      <h3 data-i18n="vcs.ci_h">⚙️ التكامل مع CI</h3>
+      <p style="color: var(--muted); font-size: 0.9rem;" data-i18n="vcs.ci_desc">انسخ المثال لمستودعك وخزّن مفتاحك كـsecret اسمه BRAIMSEC_API_KEY (GitHub: Settings ← Secrets؛ GitLab: Settings ← CI/CD ← Variables، وعلّمه Masked). المثال بيضغط الكود، بيبعتو للفحص، بينطر النتيجة، وبيفشل إذا في نتائج حرجة أو عالية (error/warning)، وبيحفظ تقرير SARIF كأثر.</p>
+      <div class="row" style="justify-content: space-between; margin: 0.9rem 0 0.4rem;">
+        <b dir="ltr" data-i18n="vcs.ci_github_h">GitHub Actions — .github/workflows/braimsec.yml</b>
+        <button class="btn-ghost" data-i18n="vcs.ci_copy" onclick="copyCiExample('github')">📋 نسخ المثال</button>
+      </div>
+      <pre class="diff" id="ci-github-pre" dir="ltr"></pre>
+      <div class="row" style="justify-content: space-between; margin: 0.9rem 0 0.4rem;">
+        <b dir="ltr" data-i18n="vcs.ci_gitlab_h">GitLab CI — .gitlab-ci.yml</b>
+        <button class="btn-ghost" data-i18n="vcs.ci_copy" onclick="copyCiExample('gitlab')">📋 نسخ المثال</button>
+      </div>
+      <pre class="diff" id="ci-gitlab-pre" dir="ltr"></pre>
+    </div>
     <div id="vcs-wrap"></div>
   </section>
 
@@ -1453,6 +1481,41 @@ const I18N = {
   "vcs.title": "🔗 المستودعات المربوطة",
   "vcs.new": "+ ربط مستودع",
   "vcs.desc": "ادفع كودك إلى الفرع المراقب فيُفحص تلقائياً، وتُرسل التنبيهات عند النتائج الجديدة.",
+  "vcs.oauth_h": "🔐 ربط الحساب (OAuth)",
+  "vcs.not_configured": "غير مهيأ بعد — يحتاج تسجيل OAuth App",
+  "vcs.connect_github": "ربط GitHub",
+  "vcs.connect_gitlab": "ربط GitLab",
+  "vcs.connected_as": "مربوط كـ {login}",
+  "vcs.pick_repos": "اختيار المستودعات",
+  "vcs.disconnect": "قطع الربط",
+  "vcs.disconnect_c": "قطع ربط {provider}؟ المستودعات المربوطة أصلاً تبقى، بس ما عاد فيك تختار مستودعات جديدة أو تنشر تعليقات عبر الربط.",
+  "vcs.conn_load_fail": "تعذر تحميل حالة الربط: ",
+  "vcs.need_api_key": "هالعملية بدها مفتاح API — جلسة كلمة سر اللوحة للقراءة فقط. حط مفتاحك بالحقل فوق وجرّب مرة تانية.",
+  "vcs.start_fail": "تعذر بدء الربط: ",
+  "vcs.disconnect_fail": "تعذر قطع الربط: ",
+  "vcs.repos_load_fail": "تعذر تحميل المستودعات: ",
+  "vcs.select_fail": "تعذر ربط المستودعات المختارة: ",
+  "vcs.pick_title": "اختيار مستودعات {provider}",
+  "vcs.pick_desc": "علّم على المستودعات اللي بدك ياها — بينثبّت webhook تلقائياً (push + PR/MR) وبينفحص كل دفع وطلب دمج.",
+  "vcs.already": "مربوط",
+  "vcs.private": "خاص",
+  "vcs.select_confirm": "تأكيد الربط",
+  "vcs.select_none": "اختر مستودعاً واحداً على الأقل أولاً.",
+  "vcs.select_results": "نتيجة الربط:",
+  "vcs.no_repos": "ما في مستودعات متاحة بهالحساب.",
+  "vcs.manual_h": "🛠️ الربط اليدوي (بدون ربط حساب)",
+  "vcs.manual_intro": "بيشتغل دائماً حتى لو OAuth غير مهيأ — خمس خطوات:",
+  "vcs.manual_s1": "اضغط «+ ربط مستودع» فوق، اختر المزود (GitHub أو GitLab)، الصق رابط المستودع والفرع المراقب، واضغط «ربط».",
+  "vcs.manual_s2": "انسخ رابط الاستقبال (Payload URL) والسر اللي بيظهروا مرة وحدة بس — واحفظ السر بمكان آمن.",
+  "vcs.manual_s3": "GitHub: من المستودع روح Settings ← Webhooks ← Add webhook، الصق رابط الاستقبال بـPayload URL والسر بـSecret، خلّي Content type على application/json، وفعّل أحداث Push + Pull requests.",
+  "vcs.manual_s4": "GitLab: من المشروع روح Settings ← Webhooks، الصق رابط الاستقبال بـURL والسر بـSecret token، وفعّل Push events + Merge request events.",
+  "vcs.manual_s5": "كل push وكل PR/MR جديد أو محدّث بينفحص تلقائياً. التعليق على PR/MR بيحتاج token (github_token لـGitHub أو gitlab_token لـGitLab) أو ربط OAuth — بدونن الفحص بيشتغل بس بلا تعليق.",
+  "vcs.ci_h": "⚙️ التكامل مع CI",
+  "vcs.ci_desc": "انسخ المثال لمستودعك وخزّن مفتاحك كـsecret اسمه BRAIMSEC_API_KEY (GitHub: Settings ← Secrets؛ GitLab: Settings ← CI/CD ← Variables، وعلّمه Masked). المثال بيضغط الكود، بيبعتو للفحص، بينطر النتيجة، وبيفشل إذا في نتائج حرجة أو عالية (error/warning)، وبيحفظ تقرير SARIF كأثر.",
+  "vcs.ci_github_h": "GitHub Actions — .github/workflows/braimsec.yml",
+  "vcs.ci_gitlab_h": "GitLab CI — .gitlab-ci.yml",
+  "vcs.ci_copy": "📋 نسخ المثال",
+  "vcs.ci_copy_fail": "تعذر النسخ — حدّد النص وانسخه يدوياً.",
   "billing.title": "💳 الاشتراك والاستخدام",
   "billing.plans_h": "📦 الخطط المتاحة",
   "keys.title": "🔑 مفاتيح API",
@@ -2174,6 +2237,41 @@ const I18N = {
   "vcs.title": "🔗 Connected repositories",
   "vcs.new": "+ Connect repository",
   "vcs.desc": "Push code to the watched branch and it is scanned automatically; alerts are sent on new findings.",
+  "vcs.oauth_h": "🔐 Connect account (OAuth)",
+  "vcs.not_configured": "Not configured yet — needs an OAuth App registered",
+  "vcs.connect_github": "Connect GitHub",
+  "vcs.connect_gitlab": "Connect GitLab",
+  "vcs.connected_as": "Connected as {login}",
+  "vcs.pick_repos": "Choose repositories",
+  "vcs.disconnect": "Disconnect",
+  "vcs.disconnect_c": "Disconnect {provider}? Already-connected repositories stay, but you will no longer be able to pick new repositories or post comments through the connection.",
+  "vcs.conn_load_fail": "Could not load connection status: ",
+  "vcs.need_api_key": "This action needs an API key — the dashboard-password session is read-only. Put your key in the field at the top and try again.",
+  "vcs.start_fail": "Could not start connecting: ",
+  "vcs.disconnect_fail": "Could not disconnect: ",
+  "vcs.repos_load_fail": "Could not load repositories: ",
+  "vcs.select_fail": "Could not connect the selected repositories: ",
+  "vcs.pick_title": "Choose {provider} repositories",
+  "vcs.pick_desc": "Tick the repositories you want — a webhook (push + PR/MR) is installed automatically and every push and merge request is scanned.",
+  "vcs.already": "Connected",
+  "vcs.private": "Private",
+  "vcs.select_confirm": "Confirm connection",
+  "vcs.select_none": "Choose at least one repository first.",
+  "vcs.select_results": "Connection results:",
+  "vcs.no_repos": "No repositories available on this account.",
+  "vcs.manual_h": "🛠️ Manual setup (no account connection)",
+  "vcs.manual_intro": "Always works, even while OAuth is not configured — five steps:",
+  "vcs.manual_s1": "Click “+ Connect repository” above, pick the provider (GitHub or GitLab), paste the repository URL and watched branch, and click “Connect”.",
+  "vcs.manual_s2": "Copy the receiver URL (Payload URL) and the secret shown only once — and keep the secret somewhere safe.",
+  "vcs.manual_s3": "GitHub: in the repository go to Settings → Webhooks → Add webhook, paste the receiver URL as Payload URL and the secret as Secret, keep Content type as application/json, and enable the Push + Pull requests events.",
+  "vcs.manual_s4": "GitLab: in the project go to Settings → Webhooks, paste the receiver URL as URL and the secret as Secret token, and enable Push events + Merge request events.",
+  "vcs.manual_s5": "Every push and every new or updated PR/MR is scanned automatically. Commenting on a PR/MR needs a token (github_token for GitHub or gitlab_token for GitLab) or an OAuth connection — without one, scanning still works, just without comments.",
+  "vcs.ci_h": "⚙️ CI integration",
+  "vcs.ci_desc": "Copy the example into your repository and store your key as a secret named BRAIMSEC_API_KEY (GitHub: Settings → Secrets; GitLab: Settings → CI/CD → Variables, marked Masked). The example zips the code, submits it for scanning, waits for the result, fails on critical or high findings (error/warning), and saves the SARIF report as an artifact.",
+  "vcs.ci_github_h": "GitHub Actions — .github/workflows/braimsec.yml",
+  "vcs.ci_gitlab_h": "GitLab CI — .gitlab-ci.yml",
+  "vcs.ci_copy": "📋 Copy example",
+  "vcs.ci_copy_fail": "Copy failed — select the text and copy it manually.",
   "billing.title": "💳 Subscription & usage",
   "billing.plans_h": "📦 Available plans",
   "keys.title": "🔑 API keys",
@@ -4317,7 +4415,259 @@ async function sendDigestNow() {
 /* ---------- المستودعات: فحص تلقائي عند push ---------- */
 const VCS_AR = { get github(){return t("vcs.github")}, get gitlab(){return t("vcs.gitlab")} };
 
+/* ---------- ربط GitHub/GitLab (OAuth) ---------- */
+/* جلسة كلمة سر اللوحة قراءة فقط: عمليات الكتابة بدها مفتاح API.
+   منتحقق قبل النداء حتى ما يمسح api() الجلسة/المفتاح عند 401. */
+function vcsNeedKey() {
+  if (getKey()) return false;
+  alert(t("vcs.need_api_key"));
+  return true;
+}
+function vcsActionErr(prefixKey, e) {
+  const m = String((e && e.message) || e || "");
+  if (/401|unauthorized|api[- ]?key/i.test(m)) alert(t("vcs.need_api_key"));
+  else alert(t(prefixKey) + m);
+}
+
+async function loadVcsConnections() {
+  const wrap = document.getElementById("vcs-connections");
+  if (!wrap) return;
+  let data;
+  try { data = await api("/vcs/connections"); }
+  catch (e) {
+    wrap.innerHTML = `<div class="notice">⚠️ ${esc(t("vcs.conn_load_fail") + e.message)}</div>`;
+    return;
+  }
+  const providers = ((data && data.providers) || [])
+    .filter(p => p && (p.provider === "github" || p.provider === "gitlab"));
+  wrap.innerHTML = providers.map(p => {
+    const prov = p.provider;
+    const name = VCS_AR[prov] || prov;
+    let body;
+    if (!p.configured) {
+      body = `<p style="color:var(--muted);font-size:0.9rem;margin:0.5rem 0 0.9rem">${esc(t("vcs.not_configured"))}</p>
+        <button class="btn" disabled>${esc(t("vcs.connect_" + prov))}</button>`;
+    } else if (!p.connected) {
+      body = `<p style="color:var(--muted);font-size:0.9rem;margin:0.5rem 0 0.9rem">&nbsp;</p>
+        <button class="btn" onclick="startVcsOAuth('${prov}')">${esc(t("vcs.connect_" + prov))}</button>`;
+    } else {
+      body = `<p style="color:var(--muted);font-size:0.9rem;margin:0.5rem 0 0.9rem">${esc(tf("vcs.connected_as", { login: p.login || "—" }))}</p>
+        <div class="row">
+          <button class="btn" onclick="openVcsRepoPicker('${prov}')">${esc(t("vcs.pick_repos"))}</button>
+          <button class="btn-danger" onclick="disconnectVcs('${prov}')">${esc(t("vcs.disconnect"))}</button>
+        </div>`;
+    }
+    return `<div class="plan-card"><div class="pname">${esc(name)}</div>${body}</div>`;
+  }).join("");
+}
+
+async function startVcsOAuth(provider) {
+  if (vcsNeedKey()) return;
+  try {
+    const r = await api(`/vcs/oauth/${provider}/start`, { method: "POST" });
+    if (r && r.authorize_url) { window.location.href = r.authorize_url; return; }
+    alert(t("vcs.start_fail") + "authorize_url missing");
+  } catch (e) { vcsActionErr("vcs.start_fail", e); }
+}
+
+async function disconnectVcs(provider) {
+  if (vcsNeedKey()) return;
+  if (!confirm(tf("vcs.disconnect_c", { provider: VCS_AR[provider] || provider }))) return;
+  try {
+    await api(`/vcs/connections/${provider}`, { method: "DELETE" });
+    document.getElementById("vcs-select-wrap").innerHTML = "";
+    loadVcsConnections();
+  } catch (e) { vcsActionErr("vcs.disconnect_fail", e); }
+}
+
+let vcsPickProvider = null;
+async function openVcsRepoPicker(provider) {
+  if (vcsNeedKey()) return;
+  vcsPickProvider = provider;
+  const wrap = document.getElementById("vcs-select-wrap");
+  const title = esc(tf("vcs.pick_title", { provider: VCS_AR[provider] || provider }));
+  wrap.innerHTML = `<div class="panel"><h3>${title}</h3>
+    <p style="color:var(--muted)">${esc(t("cmn.loading"))}</p></div>`;
+  let data;
+  try { data = await api(`/vcs/connections/${provider}/repos`); }
+  catch (e) { wrap.innerHTML = ""; vcsActionErr("vcs.repos_load_fail", e); return; }
+  const repos = (data && data.repos) || [];
+  if (!repos.length) {
+    wrap.innerHTML = `<div class="panel"><h3>${title}</h3>
+      <p style="color:var(--muted)">${esc(t("vcs.no_repos"))}</p>
+      <div class="row" style="margin-top:1rem">
+        <button class="btn-ghost" onclick="document.getElementById('vcs-select-wrap').innerHTML=''">${esc(t("cmn.close"))}</button>
+      </div></div>`;
+    return;
+  }
+  wrap.innerHTML = `<div class="panel">
+    <h3>${title}</h3>
+    <p style="color:var(--muted);font-size:0.9rem;margin-bottom:0.8rem">${esc(t("vcs.pick_desc"))}</p>
+    <div style="display:grid;gap:0.45rem;max-height:22rem;overflow-y:auto">` +
+    repos.map(r => `<label style="display:flex;gap:0.6rem;align-items:center;flex-wrap:wrap;${r.already_connected ? "opacity:0.55;cursor:default" : "cursor:pointer"}">
+      <input type="checkbox" class="vcs-pick" value="${esc(r.provider_repo_id)}" ${r.already_connected ? "disabled checked" : ""}>
+      <span dir="ltr" style="text-align:left">${esc(r.full_name)}</span>
+      ${r.private ? `<span class="badge b-queued">${esc(t("vcs.private"))}</span>` : ""}
+      ${r.default_branch ? `<span class="mono" dir="ltr">${esc(r.default_branch)}</span>` : ""}
+      ${r.already_connected ? `<span class="badge b-done">${esc(t("vcs.already"))}</span>` : ""}
+    </label>`).join("") +
+    `</div>
+    <div id="vcs-select-results" style="margin-top:0.8rem"></div>
+    <div class="row" style="margin-top:1rem">
+      <button class="btn" id="vcs-select-btn" onclick="confirmVcsRepoSelect()">${esc(t("vcs.select_confirm"))}</button>
+      <button class="btn-ghost" onclick="document.getElementById('vcs-select-wrap').innerHTML=''">${esc(t("cmn.cancel"))}</button>
+    </div></div>`;
+  wrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+async function confirmVcsRepoSelect() {
+  if (!vcsPickProvider || vcsNeedKey()) return;
+  const ids = [...document.querySelectorAll(".vcs-pick:checked:not(:disabled)")].map(el => el.value);
+  if (!ids.length) { alert(t("vcs.select_none")); return; }
+  const btn = document.getElementById("vcs-select-btn");
+  if (btn) btn.disabled = true;
+  try {
+    const r = await api(`/vcs/connections/${vcsPickProvider}/repos/select`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ provider_repo_ids: ids }) });
+    const results = (r && r.results) || [];
+    const box = document.getElementById("vcs-select-results");
+    if (box) box.innerHTML =
+      `<p style="font-weight:bold;margin-bottom:0.4rem">${esc(t("vcs.select_results"))}</p>` +
+      results.map(x => `<div dir="ltr" style="text-align:left;font-size:0.9rem">${esc(x.full_name)} — ${esc(x.status)}${x.error ? ` <span style="color:var(--red)">(${esc(x.error)})</span>` : ""}</div>`).join("");
+    loadVcsRepos();
+  } catch (e) { vcsActionErr("vcs.select_fail", e); }
+  finally { if (btn) btn.disabled = false; }
+}
+
+/* ---------- أمثلة CI (نصوص ثابتة، تُعرض بـtextContent) ---------- */
+const CI_GITHUB_EXAMPLE = `# .github/workflows/braimsec.yml
+# Store your key as a repository secret named BRAIMSEC_API_KEY
+# (Settings -> Secrets and variables -> Actions).
+name: BraimSec scan
+on: [push, pull_request]
+permissions:
+  contents: read
+  security-events: write
+jobs:
+  braimsec:
+    runs-on: ubuntu-latest
+    env:
+      BRAIMSEC_API_KEY: \${{ secrets.BRAIMSEC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zip the code
+        run: zip -r code.zip . -x '.git/*'
+      - name: Scan with BraimSec, fail on critical/high findings
+        run: |
+          set -eu
+          RESP=$(curl -sf -X POST https://api.braimsec.world/api/scans \\
+            -H "X-API-Key: $BRAIMSEC_API_KEY" -F "file=@code.zip")
+          SCAN_ID=$(printf '%s' "$RESP" | python3 -c "import json,sys; print(json.load(sys.stdin)['scan_id'])")
+          echo "BraimSec scan: $SCAN_ID"
+          echo "SCAN_ID=$SCAN_ID" >> "$GITHUB_ENV"
+          STATUS=""
+          BODY=""
+          for i in $(seq 1 60); do
+            BODY=$(curl -sf -H "X-API-Key: $BRAIMSEC_API_KEY" \\
+              "https://api.braimsec.world/api/scans/$SCAN_ID")
+            STATUS=$(printf '%s' "$BODY" | python3 -c "import json,sys; print(json.load(sys.stdin).get('status',''))")
+            echo "status: $STATUS"
+            if [ "$STATUS" = "done" ]; then break; fi
+            if [ "$STATUS" = "failed" ]; then echo "BraimSec scan failed"; exit 1; fi
+            sleep 10
+          done
+          if [ "$STATUS" != "done" ]; then echo "Timed out waiting for BraimSec scan"; exit 1; fi
+          curl -sf -H "X-API-Key: $BRAIMSEC_API_KEY" \\
+            "https://api.braimsec.world/api/scans/$SCAN_ID/sarif" -o braimsec.sarif
+          printf '%s' "$BODY" > braimsec-scan.json
+          python3 - <<'PY'
+          import json, sys
+          with open("braimsec-scan.json") as f:
+              summary = json.load(f).get("severity_summary") or {}
+          errors = int(summary.get("error", 0))
+          warnings = int(summary.get("warning", 0))
+          print("BraimSec findings: error=%d warning=%d" % (errors, warnings))
+          sys.exit(1 if errors > 0 or warnings > 0 else 0)
+          PY
+      - name: Upload SARIF to GitHub code scanning (optional)
+        if: always() && env.SCAN_ID != ''
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: braimsec.sarif
+      - name: Keep SARIF as artifact
+        if: always() && env.SCAN_ID != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: braimsec-sarif
+          path: braimsec.sarif
+          if-no-files-found: ignore
+`;
+const CI_GITLAB_EXAMPLE = `# .gitlab-ci.yml
+# Store your key as a masked CI/CD variable named BRAIMSEC_API_KEY
+# (Settings -> CI/CD -> Variables).
+braimsec-scan:
+  image: python:3.12-slim
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq zip curl > /dev/null
+  script:
+    - zip -r code.zip . -x '.git/*'
+    - |
+      set -eu
+      RESP=$(curl -sf -X POST https://api.braimsec.world/api/scans \\
+        -H "X-API-Key: $BRAIMSEC_API_KEY" -F "file=@code.zip")
+      SCAN_ID=$(printf '%s' "$RESP" | python3 -c "import json,sys; print(json.load(sys.stdin)['scan_id'])")
+      echo "BraimSec scan: $SCAN_ID"
+      STATUS=""
+      BODY=""
+      for i in $(seq 1 60); do
+        BODY=$(curl -sf -H "X-API-Key: $BRAIMSEC_API_KEY" \\
+          "https://api.braimsec.world/api/scans/$SCAN_ID")
+        STATUS=$(printf '%s' "$BODY" | python3 -c "import json,sys; print(json.load(sys.stdin).get('status',''))")
+        echo "status: $STATUS"
+        if [ "$STATUS" = "done" ]; then break; fi
+        if [ "$STATUS" = "failed" ]; then echo "BraimSec scan failed"; exit 1; fi
+        sleep 10
+      done
+      if [ "$STATUS" != "done" ]; then echo "Timed out waiting for BraimSec scan"; exit 1; fi
+      curl -sf -H "X-API-Key: $BRAIMSEC_API_KEY" \\
+        "https://api.braimsec.world/api/scans/$SCAN_ID/sarif" -o braimsec.sarif
+      printf '%s' "$BODY" > braimsec-scan.json
+      python3 - <<'PY'
+      import json, sys
+      with open("braimsec-scan.json") as f:
+          summary = json.load(f).get("severity_summary") or {}
+      errors = int(summary.get("error", 0))
+      warnings = int(summary.get("warning", 0))
+      print("BraimSec findings: error=%d warning=%d" % (errors, warnings))
+      sys.exit(1 if errors > 0 or warnings > 0 else 0)
+      PY
+  artifacts:
+    when: always
+    paths:
+      - braimsec.sarif
+`;
+function renderCiExamples() {
+  const g = document.getElementById("ci-github-pre");
+  const l = document.getElementById("ci-gitlab-pre");
+  if (g) g.textContent = CI_GITHUB_EXAMPLE;
+  if (l) l.textContent = CI_GITLAB_EXAMPLE;
+}
+async function copyCiExample(which) {
+  try {
+    await navigator.clipboard.writeText(
+      which === "gitlab" ? CI_GITLAB_EXAMPLE : CI_GITHUB_EXAMPLE);
+    alert(t("cmn.copied"));
+  } catch (e) { alert(t("vcs.ci_copy_fail")); }
+}
+
 async function loadVcsRepos() {
+  renderCiExamples();
+  loadVcsConnections();
   let rows;
   try { rows = await api("/vcs/repos"); }
   catch (e) {
