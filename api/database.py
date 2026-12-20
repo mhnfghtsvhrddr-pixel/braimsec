@@ -187,6 +187,10 @@ CREATE TABLE IF NOT EXISTS vcs_repos (
     webhook_secret_hash TEXT NOT NULL,
     webhook_secret_enc TEXT,         -- encrypted raw secret (github HMAC only)
     github_token_enc TEXT,           -- encrypted GitHub PAT for PR comments
+    gitlab_token_enc TEXT,           -- encrypted GitLab token for MR comments
+    connection_id TEXT,              -- vcs_connections.id when OAuth-linked
+    provider_repo_id TEXT,           -- provider numeric id (as text)
+    webhook_id TEXT,                 -- provider webhook/hook id when auto-installed
     webhook_url TEXT NOT NULL DEFAULT '',
     alert_severity TEXT NOT NULL DEFAULT 'warning',
     enabled INTEGER NOT NULL DEFAULT 1,
@@ -210,6 +214,30 @@ CREATE TABLE IF NOT EXISTS pr_scans (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_pr_scans_repo ON pr_scans(repo_id, pr_number);
+-- OAuth account connections (GitHub/GitLab): token Fernet-encrypted,
+-- never returned by the API. One connection per org+provider+account.
+CREATE TABLE IF NOT EXISTS vcs_connections (
+    id TEXT PRIMARY KEY,
+    org_id TEXT NOT NULL REFERENCES organizations(id),
+    provider TEXT NOT NULL,          -- github | gitlab
+    provider_user_id TEXT NOT NULL,
+    login TEXT NOT NULL DEFAULT '',
+    token_enc TEXT NOT NULL,
+    scope TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(org_id, provider, provider_user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_vcs_connections_org
+    ON vcs_connections(org_id, provider);
+-- One-time OAuth CSRF states (SHA-256 hash only, short TTL).
+CREATE TABLE IF NOT EXISTS vcs_oauth_states (
+    state_hash TEXT PRIMARY KEY,
+    org_id TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS notifications (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     org_id TEXT NOT NULL REFERENCES organizations(id),
@@ -785,6 +813,15 @@ def init_db():
                 for r in conn.execute("PRAGMA table_info(vcs_repos)")}
     if "github_token_enc" not in vcs_cols:
         conn.execute("ALTER TABLE vcs_repos ADD COLUMN github_token_enc TEXT")
+    # Migration: continuous GitHub/GitLab linking (2026-12-20). OAuth
+    # connections + auto-installed webhooks + GitLab MR comments.
+    # vcs_connections / vcs_oauth_states are covered by CREATE TABLE
+    # IF NOT EXISTS in the SCHEMA script above.
+    for _col in ("gitlab_token_enc", "connection_id",
+                 "provider_repo_id", "webhook_id"):
+        if _col not in vcs_cols:
+            conn.execute(
+                f"ALTER TABLE vcs_repos ADD COLUMN {_col} TEXT")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_pr_scans_repo"
                  " ON pr_scans(repo_id, pr_number)")
     conn.commit()
