@@ -38,6 +38,9 @@ _SCRYPT = {"n": 16384, "r": 8, "p": 1, "dklen": 32}
 READ_EXACT = frozenset({
     "/api/security/overview",
     "/api/security/findings",
+    "/api/ai/status",
+    "/api/upload-limits",
+    "/api/dependency-alerts",
     "/api/scans",
     "/api/trends",
     "/api/projects",
@@ -58,6 +61,7 @@ READ_EXACT = frozenset({
     "/api/teams-webhooks",
     "/api/webhook-signing",
     "/api/team",
+    "/api/team/members",
     "/api/certificates",
     "/api/audit-log",
     "/api/audit-log/export.csv",
