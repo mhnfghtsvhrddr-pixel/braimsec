@@ -282,3 +282,27 @@ def test_certificate_html_and_qr(ctx):
     assert "<svg" in page
     r2 = client.get(f"/verify/{cert['cert_number']}")
     assert r2.status_code == 200 and cert["cert_number"] in r2.text
+
+
+def test_certificate_meaning_and_tools(ctx):
+    """Verify page explains limits; tools match the actual scope."""
+    cert = certmod.issue_for_scan(_scan(ctx, severities=["note"]))
+    page = client.get(f"/verify/{cert['cert_number']}").text
+    assert "What this certificate means" in page
+    assert "does not mean the" in page
+    assert "completely free of all vulnerabilities" in page
+    assert "not" in page and "external accreditation" in page
+    assert "لا تعني أن التطبيق خالٍ تماماً" in page
+    assert "Semgrep (static analysis)" in page
+    assert "gitleaks (secret detection)" in page
+    assert "Scan date" in page and "Validity" in page
+    pub = client.get(f"/api/verify/{cert['cert_number']}").json()
+    assert pub["tools"] and "Semgrep" in pub["tools"][0]
+    assert "one specific scan" in pub["meaning"]
+    # Website-scope (manual attestation) must not claim a code scan.
+    manual = certmod.issue_manual(
+        org_id=ctx["org"], org_name="Acme", scope_type="website",
+        scope_target="example.com", counts={"low": 1})
+    mpage = client.get(f"/verify/{manual['cert_number']}").text
+    assert "Owner attestation (manual review)" in mpage
+    assert "not an automated code scan" in mpage
