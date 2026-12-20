@@ -1,0 +1,216 @@
+# BraimSec API scan — composite action.
+#
+# Zips the checked-out workspace (excluding .git), uploads it to the
+# BraimSec API, polls until the scan finishes, downloads the SARIF
+# report, and fails the job when a gated severity has findings.
+#
+# This is the full-repo API scan. It is NOT the PR review bot in
+# braimsec.yml (which reviews only the PR diff, locally).
+#
+# Not yet published to the GitHub Marketplace — see README.md.
+name: BraimSec Security Scan
+description: >-
+  Scan the repository with BraimSec (SAST + secrets + SCA), download a
+  SARIF report, and fail on error/warning findings.
+author: BraimSec
+
+inputs:
+  api-key:
+    description: BraimSec API key. Pass it from a repository secret, never inline.
+    required: true
+  api-url:
+    description: BraimSec API base URL.
+    required: false
+    default: https://api.braimsec.world
+  fail-on:
+    description: >-
+      Comma-separated severities that fail the job when their count is
+      above zero (error = critical/high, warning = medium). Use
+      "error" only, or add "note", to change the gate.
+    required: false
+    default: "error,warning"
+  sarif-file:
+    description: Path (relative to the workspace) to write the SARIF report to.
+    required: false
+    default: braimsec.sarif
+  timeout-seconds:
+    description: Maximum seconds to wait for the scan to finish.
+    required: false
+    default: "900"
+
+outputs:
+  scan-id:
+    description: BraimSec scan id.
+    value: ${{ steps.scan.outputs.scan-id }}
+  sarif-file:
+    description: Path of the downloaded SARIF report.
+    value: ${{ steps.scan.outputs.sarif-file }}
+  error-count:
+    description: Number of error-severity (critical/high) findings.
+    value: ${{ steps.scan.outputs.error-count }}
+  warning-count:
+    description: Number of warning-severity findings.
+    value: ${{ steps.scan.outputs.warning-count }}
+
+runs:
+  using: composite
+  steps:
+    - name: BraimSec API scan
+      id: scan
+      shell: bash
+      env:
+        # Inputs reach the script only through env — never inline
+        # ${{ }} inside run: (script injection), and the key is
+        # never echoed.
+        API_KEY: ${{ inputs.api-key }}
+        API_URL: ${{ inputs.api-url }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        SARIF_FILE: ${{ inputs.sarif-file }}
+        TIMEOUT_SECONDS: ${{ inputs.timeout-seconds }}
+      run: |
+        set -euo pipefail
+
+        if [ -z "${API_KEY:-}" ]; then
+          echo "::error::BraimSec api-key input is empty. Pass it from a repository secret (see README.md)."
+          exit 1
+        fi
+        case "$TIMEOUT_SECONDS" in
+          ''|*[!0-9]*)
+            echo "::error::timeout-seconds must be a positive integer, got: $TIMEOUT_SECONDS"
+            exit 1
+            ;;
+        esac
+        API_URL="${API_URL%/}"
+
+        TMP_DIR="$(mktemp -d)"
+        trap 'rm -rf "$TMP_DIR"' EXIT
+
+        # --- Zip the workspace, excluding .git -------------------------
+        echo "Zipping workspace (excluding .git)..."
+        zip -qr "$TMP_DIR/workspace.zip" . -x '.git/*' "$SARIF_FILE"
+
+        # --- Start the scan --------------------------------------------
+        echo "Uploading to $API_URL/api/scans ..."
+        HTTP_CODE="$(curl -sS -o "$TMP_DIR/create.json" -w '%{http_code}' \
+          -H "X-API-Key: $API_KEY" \
+          -F "file=@$TMP_DIR/workspace.zip;filename=workspace.zip" \
+          "$API_URL/api/scans")"
+        case "$HTTP_CODE" in
+          2*) ;;
+          *)
+            echo "::error::BraimSec scan upload failed (HTTP $HTTP_CODE):"
+            cat "$TMP_DIR/create.json" || true
+            echo
+            exit 1
+            ;;
+        esac
+        SCAN_ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["scan_id"])' "$TMP_DIR/create.json")"
+        echo "Scan started: $SCAN_ID"
+
+        write_outputs() {
+          {
+            echo "scan-id=$SCAN_ID"
+            echo "sarif-file=$SARIF_FILE"
+            echo "error-count=${ERROR_COUNT:-0}"
+            echo "warning-count=${WARNING_COUNT:-0}"
+          } >> "$GITHUB_OUTPUT"
+        }
+
+        # --- Poll until done / failed / timeout ------------------------
+        DEADLINE=$((SECONDS + TIMEOUT_SECONDS))
+        STATUS=""
+        while :; do
+          HTTP_CODE="$(curl -sS -o "$TMP_DIR/status.json" -w '%{http_code}' \
+            -H "X-API-Key: $API_KEY" \
+            "$API_URL/api/scans/$SCAN_ID")"
+          case "$HTTP_CODE" in
+            2*) ;;
+            *)
+              echo "::error::BraimSec status check failed (HTTP $HTTP_CODE):"
+              cat "$TMP_DIR/status.json" || true
+              echo
+              write_outputs
+              exit 1
+              ;;
+          esac
+          STATUS="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("status",""))' "$TMP_DIR/status.json")"
+          case "$STATUS" in
+            done|failed) break ;;
+            queued|running) ;;
+            *) echo "Unexpected scan status: '$STATUS' (still polling)" ;;
+          esac
+          if [ "$SECONDS" -ge "$DEADLINE" ]; then
+            echo "::error::BraimSec scan $SCAN_ID did not finish within ${TIMEOUT_SECONDS}s (last status: $STATUS)."
+            write_outputs
+            exit 1
+          fi
+          echo "Scan $SCAN_ID status: $STATUS — waiting..."
+          sleep 10
+        done
+
+        # --- Severity summary ------------------------------------------
+        count_for() {
+          python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("severity_summary",{}).get(sys.argv[2],0))' \
+            "$TMP_DIR/status.json" "$1"
+        }
+        ERROR_COUNT="$(count_for error)"
+        WARNING_COUNT="$(count_for warning)"
+        NOTE_COUNT="$(count_for note)"
+        echo "BraimSec scan $SCAN_ID finished with status '$STATUS': $ERROR_COUNT error, $WARNING_COUNT warning, $NOTE_COUNT note."
+
+        # --- Download SARIF --------------------------------------------
+        SARIF_DIR="$(dirname "$SARIF_FILE")"
+        [ "$SARIF_DIR" = "." ] || mkdir -p "$SARIF_DIR"
+        SARIF_OK=1
+        HTTP_CODE="$(curl -sS -o "$SARIF_FILE" -w '%{http_code}' \
+          -H "X-API-Key: $API_KEY" \
+          "$API_URL/api/scans/$SCAN_ID/sarif")" || SARIF_OK=0
+        case "$HTTP_CODE" in
+          2*) echo "SARIF report written to $SARIF_FILE" ;;
+          *) SARIF_OK=0 ;;
+        esac
+        if [ "$SARIF_OK" -ne 1 ]; then
+          if [ "$STATUS" = "done" ]; then
+            echo "::error::Failed to download SARIF report (HTTP ${HTTP_CODE:-curl error})."
+            write_outputs
+            exit 1
+          fi
+          echo "::warning::Could not download SARIF report for failed scan (HTTP ${HTTP_CODE:-curl error})."
+          rm -f "$SARIF_FILE"
+        fi
+
+        write_outputs
+
+        # --- Gate -------------------------------------------------------
+        if [ "$STATUS" = "failed" ]; then
+          SCAN_ERROR="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("error") or "unknown error")' "$TMP_DIR/status.json")"
+          echo "::error::BraimSec scan $SCAN_ID failed: $SCAN_ERROR"
+          exit 1
+        fi
+
+        GATE_FAILED=0
+        IFS=',' read -ra SEVERITIES <<< "$FAIL_ON"
+        for sev in "${SEVERITIES[@]}"; do
+          sev="$(printf '%s' "$sev" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+          [ -n "$sev" ] || continue
+          case "$sev" in
+            error|warning|note) ;;
+            *)
+              echo "::error::Unknown severity in fail-on: '$sev' (expected error, warning or note)."
+              exit 1
+              ;;
+          esac
+          count="$(count_for "$sev")"
+          if [ "$count" -gt 0 ]; then
+            echo "::error::BraimSec gate: $count '$sev' finding(s) — failing (fail-on: $FAIL_ON)."
+            GATE_FAILED=1
+          fi
+        done
+        if [ "$GATE_FAILED" -ne 0 ]; then
+          exit 1
+        fi
+        echo "BraimSec gate passed (fail-on: $FAIL_ON)."
+
+branding:
+  icon: shield
+  color: green
