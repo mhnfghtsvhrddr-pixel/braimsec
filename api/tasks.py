@@ -754,6 +754,13 @@ def _run_scan_impl(task_self, scan_id: str, target_dir: str,
         except Exception:  # noqa: BLE001
             log.exception("pr comment posting failed for scan %s",
                           scan_id)
+        # GitLab MR notes: same contract (no-op for non-MR scans).
+        try:
+            from gitlab_mr import maybe_post_mr_comment  # noqa: E402
+            maybe_post_mr_comment(scan_id)
+        except Exception:  # noqa: BLE001
+            log.exception("mr comment posting failed for scan %s",
+                          scan_id)
         # Automatic security certificate: issued only when the scan
         # completed with no critical/high findings (certificates.py
         # enforces eligibility + idempotency). Best-effort: a
