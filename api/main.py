@@ -277,6 +277,38 @@ def ai_status_payload() -> dict:
 # Prevents LFI (e.g. target_path=/etc). Override with BRAIMSEC_SCAN_ROOT.
 SCAN_ROOT = os.path.realpath(os.environ.get("BRAIMSEC_SCAN_ROOT", "/tmp/braimsec_scans"))
 os.makedirs(SCAN_ROOT, exist_ok=True)
+
+
+def shared_uploads_root() -> str | None:
+    """HOST_DATA_DIR/uploads, or None outside the compose deployment.
+
+    This is the ONLY tree the scan-runner service will mount into the
+    sandbox (runner.validate_target rejects anything else with
+    "target_dir outside uploads dir"), and the only tree shared at the
+    same path by the api/worker/runner containers. Every scan target
+    the server itself materializes (zip uploads, trial clones, VCS
+    push clones, VCS rescans) must therefore live under it whenever
+    HOST_DATA_DIR is set. VCS clones used to land under SCAN_ROOT
+    ($HOST_DATA_DIR/scans in compose) and every push-triggered scan
+    failed at the runner with HTTP 400 (found live 2026-12-21).
+    """
+    shared = os.environ.get("HOST_DATA_DIR")
+    if not shared:
+        return None
+    root = os.path.join(shared, "uploads")
+    os.makedirs(root, exist_ok=True)
+    return root
+
+
+def scan_clone_root() -> str:
+    """Root for server-cloned scan targets (VCS push / rescan).
+
+    Under uploads/ in production so the runner accepts the target;
+    SCAN_ROOT in dev (no shared dir, scans run locally).
+    """
+    return shared_uploads_root() or SCAN_ROOT
+
+
 API_KEY_ENV = "BRAIMSEC_API_KEY"
 
 API_KEY = os.environ.get(API_KEY_ENV)
@@ -845,12 +877,7 @@ async def create_scan(
         # the worker and every upload scan fails with
         # "target not a directory". Dev (same host): system temp is fine.
         # (Found by the first real production smoke test, 2026-10-02.)
-        shared = os.environ.get("HOST_DATA_DIR")
-        if shared:
-            upload_root = os.path.join(shared, "uploads")
-            os.makedirs(upload_root, exist_ok=True)
-        else:
-            upload_root = tempfile.gettempdir()
+        upload_root = shared_uploads_root() or tempfile.gettempdir()
         workdir = tempfile.mkdtemp(prefix="braimsec-", dir=upload_root)
         try:
             # Sanitize the client-supplied filename: a value like
@@ -1746,7 +1773,7 @@ def rescan_scan(request: Request, scan_id: str,
                 f"Monthly scan quota exceeded ({used}/{quota} used). "
                 "Upgrade your plan to continue scanning.")
         new_id = uuid.uuid4().hex[:12]
-        workdir = os.path.join(SCAN_ROOT, "vcs-rescan", new_id)
+        workdir = os.path.join(scan_clone_root(), "vcs-rescan", new_id)
         dest = os.path.join(workdir, "src")
         db = get_db()
         try:
@@ -6040,9 +6067,7 @@ async def create_trial_scan(request: Request,
             429, "Trial capacity is full for today. "
                  "Create a free account to scan right away.")
     # Same shared-dir rule as zip uploads: the worker must see the target.
-    shared = os.environ.get("HOST_DATA_DIR")
-    base = os.path.join(shared, "uploads") if shared else tempfile.gettempdir()
-    os.makedirs(base, exist_ok=True)
+    base = shared_uploads_root() or tempfile.gettempdir()
     workdir = tempfile.mkdtemp(prefix="braimsec-trial-", dir=base)
     target_dir = os.path.join(workdir, "src")
     try:
