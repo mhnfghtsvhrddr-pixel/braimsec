@@ -256,7 +256,7 @@ def test_v1_contract_unchanged_eager(engines, monkeypatch, tmp_path):
         target = _sandbox_target("eager")
         with TestClient(main.app) as c:
             r = c.post("/api/scans", headers=HEADERS,
-                       data={"target_path": str(target)})
+                       data={"permission_confirmed": "true", "target_path": str(target)})
             assert r.status_code == 200, r.text
             body = r.json()
             assert body["status"] == "queued" and body["scan_id"]
@@ -274,7 +274,7 @@ def test_webhook_url_accepted_and_secret_returned(engines, tmp_path):
     target = _sandbox_target("webhook")
     with TestClient(main.app) as c:
         r = c.post("/api/scans", headers=HEADERS,
-                   data={"target_path": str(target),
+                   data={"permission_confirmed": "true", "target_path": str(target),
                          "webhook_url": "https://hooks.example.test/x"})
         assert r.status_code == 200, r.text
         body = r.json()
@@ -285,7 +285,7 @@ def test_webhook_url_scheme_validated(tmp_path):
     target = _sandbox_target("scheme")
     with TestClient(main.app) as c:
         r = c.post("/api/scans", headers=HEADERS,
-                   data={"target_path": str(target),
+                   data={"permission_confirmed": "true", "target_path": str(target),
                          "webhook_url": "ftp://evil.example/x"})
         assert r.status_code == 400
 
@@ -295,5 +295,5 @@ def test_broker_unreachable_returns_503(monkeypatch, tmp_path):
     target = _sandbox_target("unreachable")
     with TestClient(main.app) as c:
         r = c.post("/api/scans", headers=HEADERS,
-                   data={"target_path": str(target)})
+                   data={"permission_confirmed": "true", "target_path": str(target)})
         assert r.status_code == 503, r.text
