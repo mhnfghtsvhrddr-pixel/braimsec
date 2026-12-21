@@ -28,6 +28,8 @@ DOCKERFILE_RULES = os.environ.get("BRAIMSEC_DOCKERFILE_RULES",
                                   "/opt/rules-braimsec/braimsec-dockerfile.yaml")
 TERRAFORM_RULES = os.environ.get("BRAIMSEC_TERRAFORM_RULES",
                                  "/opt/rules-braimsec/braimsec-terraform.yaml")
+K8S_RULES = os.environ.get("BRAIMSEC_K8S_RULES",
+                           "/opt/rules-braimsec/braimsec-kubernetes.yaml")
 
 sys.path.insert(0, "/opt/scanner")
 os.environ["SEMGREP_BIN"] = SEMGREP_BIN
@@ -37,6 +39,7 @@ os.environ["BRAIMSEC_GHA_RULES"] = GHA_RULES
 os.environ["BRAIMSEC_INJECT_RULES"] = INJECT_RULES
 os.environ["BRAIMSEC_DOCKERFILE_RULES"] = DOCKERFILE_RULES
 os.environ["BRAIMSEC_TERRAFORM_RULES"] = TERRAFORM_RULES
+os.environ["BRAIMSEC_K8S_RULES"] = K8S_RULES
 # The sandbox runs with --network none: no metrics, no registry, no proxy.
 os.environ["SEMGREP_SEND_METRICS"] = "off"
 for _proxy_var in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy",
