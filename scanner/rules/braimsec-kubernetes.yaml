@@ -1,0 +1,249 @@
+# BraimSec Kubernetes rules (v1) — precision-first, not holdout-tuned.
+#
+# Why these exist: the frozen registry snapshot (`--config auto` vendored
+# at image build time) has generic YAML/Kubernetes hygiene, but these
+# rules encode BraimSec's precision-first specifications for the
+# highest-signal workload misconfigurations: privileged containers,
+# host namespaces, root execution, privilege escalation, dangerous
+# capabilities, plaintext secrets in env, mutable :latest / untagged
+# images, and containers without resource limits.
+#
+# Design philosophy (precision-first, honest) — same as the other packs:
+# - Explicit insecure settings are flagged wherever they appear
+#   (`privileged: true`, `hostNetwork: true`, `runAsUser: 0`, ...).
+#   These keys have no legitimate meaning outside a Pod spec, so no
+#   apiVersion/kind gate is needed and Helm-templated values that are
+#   not literal `true`/`0` stay silent.
+# - Absence is flagged ONLY for resource limits, and only per container
+#   (a container list item with name+image and no resources.limits).
+#   A container whose `image:` precedes its `name:` is missed (FN, not
+#   FP) — documented, precision over recall. We deliberately do NOT
+#   flag absent runAsNonRoot / readOnlyRootFilesystem: both are
+#   commonly set at namespace level (Pod Security Standards), so
+#   file-level absence is not proof of insecurity.
+# - Secrets in env: only a literal `value:` next to a secret-shaped
+#   env name. `valueFrom: secretKeyRef` (the correct pattern) has no
+#   literal value and stays silent by construction.
+# - Severity is honest: ERROR = directly usable for escape/exposure;
+#   WARNING + impact MEDIUM = hygiene a professional may accept
+#   (:latest pinning, missing limits) — the engine maps those to the
+#   "medium" severity band (see scan_engine.normalize_severity).
+# - Rule IDs are namespaced `braimsec.kubernetes.*`.
+#
+# Verified with Semgrep 1.178.0 on paired vuln/hardened samples (see
+# scanner/test_kubernetes_rules.py + benchmark/corpus/k8s/).
+#
+# NOTE for deploy: scanner/rules/ is copied wholesale into the scan
+# runner image, but deploy/docker/runner-entrypoint.py enumerates the
+# packs explicitly — braimsec-kubernetes.yaml must be added there for
+# sandboxed scans to load it.
+
+rules:
+  - id: braimsec.kubernetes.privileged-container
+    languages: [yaml]
+    severity: ERROR
+    message: >-
+      Privileged container (`privileged: true`) — the container gets
+      nearly all host device access and can escape to the node. Remove
+      privileged mode and grant only the specific capabilities needed.
+    metadata:
+      category: security
+      confidence: HIGH
+      cwe: "CWE-250: Execution with Unnecessary Privileges"
+      impact: HIGH
+      owasp: "A05:2021 - Security Misconfiguration"
+    pattern: |
+      privileged: true
+
+  - id: braimsec.kubernetes.host-network
+    languages: [yaml]
+    severity: ERROR
+    message: >-
+      Pod shares the host network namespace (`hostNetwork: true`) — it
+      can sniff node traffic and reach node-local services (including
+      cloud metadata) as if it were the host. Use the pod network and
+      a Service instead.
+    metadata:
+      category: security
+      confidence: HIGH
+      cwe: "CWE-668: Exposure of Resource to Wrong Sphere"
+      impact: HIGH
+      owasp: "A05:2021 - Security Misconfiguration"
+    pattern: |
+      hostNetwork: true
+
+  - id: braimsec.kubernetes.host-namespaces
+    languages: [yaml]
+    severity: ERROR
+    message: >-
+      Pod shares a host namespace (`hostPID`/`hostIPC: true`) — it can
+      see or signal host processes and read host IPC, a common
+      container-escape stepping stone. Remove the host namespace
+      sharing unless the workload is a node agent by design.
+    metadata:
+      category: security
+      confidence: HIGH
+      cwe: "CWE-668: Exposure of Resource to Wrong Sphere"
+      impact: HIGH
+      owasp: "A05:2021 - Security Misconfiguration"
+    patterns:
+      - pattern-either:
+        - pattern: |
+            hostPID: true
+        - pattern: |
+            hostIPC: true
+
+  - id: braimsec.kubernetes.run-as-root
+    languages: [yaml]
+    severity: ERROR
+    message: >-
+      Container explicitly runs as root (`runAsUser: 0` or
+      `runAsNonRoot: false`). A container compromise then starts with
+      root inside the container. Set `runAsNonRoot: true` with a
+      non-zero `runAsUser`.
+    metadata:
+      category: security
+      confidence: HIGH
+      cwe: "CWE-250: Execution with Unnecessary Privileges"
+      impact: HIGH
+      owasp: "A05:2021 - Security Misconfiguration"
+    patterns:
+      - pattern-either:
+        - pattern: |
+            runAsUser: 0
+        - pattern: |
+            runAsNonRoot: false
+
+  - id: braimsec.kubernetes.allow-privilege-escalation
+    languages: [yaml]
+    severity: ERROR
+    message: >-
+      `allowPrivilegeEscalation: true` lets a process gain more
+      privileges than its parent (setuid binaries, file capabilities).
+      Set it to `false` unless the workload demonstrably needs it.
+    metadata:
+      category: security
+      confidence: HIGH
+      cwe: "CWE-250: Execution with Unnecessary Privileges"
+      impact: HIGH
+      owasp: "A05:2021 - Security Misconfiguration"
+    pattern: |
+      allowPrivilegeEscalation: true
+
+  - id: braimsec.kubernetes.dangerous-capabilities
+    languages: [yaml]
+    severity: ERROR
+    message: >-
+      Container adds a dangerous Linux capability (SYS_ADMIN / ALL /
+      NET_ADMIN / SYS_PTRACE / DAC_OVERRIDE). SYS_ADMIN in particular
+      is close to privileged. Drop ALL capabilities and add back only
+      what the workload proves it needs.
+    metadata:
+      category: security
+      confidence: HIGH
+      cwe: "CWE-250: Execution with Unnecessary Privileges"
+      impact: HIGH
+      owasp: "A05:2021 - Security Misconfiguration"
+    patterns:
+      - pattern-inside: |
+          capabilities:
+            add:
+              - ...
+      - pattern-either:
+        - pattern: |
+            - SYS_ADMIN
+        - pattern: |
+            - ALL
+        - pattern: |
+            - NET_ADMIN
+        - pattern: |
+            - SYS_PTRACE
+        - pattern: |
+            - DAC_OVERRIDE
+
+  - id: braimsec.kubernetes.secret-in-env
+    languages: [yaml]
+    severity: ERROR
+    message: >-
+      Plaintext secret in a container env value (secret-shaped name
+      with a literal `value:`). Anyone who can read the manifest or
+      `kubectl describe pod` learns the credential. Move it to a
+      Kubernetes Secret and reference it with `valueFrom.secretKeyRef`.
+    metadata:
+      category: security
+      confidence: HIGH
+      cwe: "CWE-798: Use of Hard-coded Credentials"
+      impact: HIGH
+      owasp: "A07:2021 - Identification and Authentication Failures"
+    patterns:
+      - pattern: |
+          - name: $N
+            value: $V
+      - metavariable-regex:
+          metavariable: $N
+          # Tight word list (same discipline as dockerfile
+          # secrets-in-env): bare "token"/"key" excluded so TOKENIZER
+          # and MONKEY-style names stay silent.
+          regex: '(?i).*(password|passwd|secret|api[_-]?key|private[_-]?key|auth[_-]?token|access[_-]?token|client[_-]?secret).*'
+
+  - id: braimsec.kubernetes.mutable-image-tag
+    languages: [yaml]
+    severity: WARNING
+    message: >-
+      Container image uses the mutable `:latest` tag or no tag at
+      all. The running code can change without a manifest change and
+      rollbacks are not reproducible. Pin an explicit version tag or
+      digest.
+    metadata:
+      category: security
+      confidence: HIGH
+      cwe: "CWE-829: Inclusion of Functionality from Untrusted Control Sphere"
+      impact: MEDIUM
+      owasp: "A08:2021 - Software and Data Integrity Failures"
+    patterns:
+      - pattern: |
+          image: $IMG
+      - metavariable-regex:
+          metavariable: $IMG
+          # :latest, or untagged (no ':' and no '@' digest). A
+          # registry-with-port untagged image (localhost:5000/app) is
+          # missed — FN by design, precision first.
+          regex: '^([^@\s]+:latest|[^@\s:/]+(/[^@\s:/]+)*)$'
+
+  - id: braimsec.kubernetes.no-resource-limits
+    languages: [yaml]
+    severity: WARNING
+    message: >-
+      Container has no `resources.limits`. A runaway or compromised
+      container can starve the node and every neighbour on it
+      (noisy-neighbour / DoS). Set CPU and memory limits (and
+      requests) sized to the workload.
+    metadata:
+      category: security
+      confidence: MEDIUM
+      cwe: "CWE-770: Allocation of Resources Without Limits or Throttling"
+      impact: MEDIUM
+      owasp: "A05:2021 - Security Misconfiguration"
+    patterns:
+      - pattern-either:
+        - pattern-inside: |
+            containers:
+              - ...
+        - pattern-inside: |
+            initContainers:
+              - ...
+      - pattern: |
+          - name: $N
+            ...
+            image: $IMG
+            ...
+      # `...` inside resources: requests commonly precede limits —
+      # without it, requests-first containers false-positive (verified).
+      - pattern-not: |
+          - ...
+            resources:
+              ...
+              limits:
+                ...
+              ...
+            ...
