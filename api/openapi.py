@@ -1183,6 +1183,50 @@ _doc("GET", "/api/analytics/summary",
          "429": _err429(),
      })
 
+_doc("GET", "/api/analytics/kpi",
+     tag="Analytics",
+     summary="Monthly KPI numbers (owner key or dashboard session)",
+     description=("Monthly indicators for ?month=YYYY-MM (Asia/Beirut; "
+                  "default current month): visitors, signups, signup "
+                  "rate, paid customers (paid invoice only, trials "
+                  "excluded), conversion, retention, benchmark "
+                  "accuracy, scan duration, estimated operating cost "
+                  "per paid customer, 6-month history, and editable "
+                  "initial goals. Rates are null when data is "
+                  "insufficient — never invented percentages."),
+     auth="key", min_role="owner", org_scope=True, rate_limit="30/minute",
+     params=[], request_body=None,
+     responses={
+         "200": _resp("Monthly KPI numbers.",
+                      {"month": "2026-12",
+                       "current": {"visitors": 40, "signups": 2,
+                                   "signup_rate": 0.05,
+                                   "paid_customers": 0,
+                                   "conversion_rate": 0.0}}),
+         "400": _err400("month must be YYYY-MM"),
+         "401": _err401(),
+         "403": _err403("KPI dashboard requires the platform owner key"),
+         "429": _err429(),
+     })
+
+_doc("POST", "/api/analytics/kpi/goals",
+     tag="Analytics",
+     summary="Edit initial KPI goals (owner key or dashboard session)",
+     description=("Persist edited initial KPI goals (fractions 0-1 for "
+                  "rates; seconds/USD for ceilings). Unknown keys are "
+                  "rejected."),
+     auth="key", min_role="owner", org_scope=True, rate_limit="10/minute",
+     params=[],
+     request_body=_body("Goal values by key.",
+                        {"goals": {"signup_rate": 0.05}}),
+     responses={
+         "200": _resp("Updated goals.", {"goals": {"signup_rate": 0.05}}),
+         "400": _err400("unknown goal(s)"),
+         "401": _err401(),
+         "403": _err403("KPI goals require the platform owner key"),
+         "429": _err429(),
+     })
+
 _doc("GET", "/analytics",
      tag="Analytics",
      summary="Visitor dashboard page (HTML, Arabic)",
