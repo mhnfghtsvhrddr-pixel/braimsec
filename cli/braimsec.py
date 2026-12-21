@@ -198,7 +198,10 @@ def _encode_multipart(fields: list[tuple[str, str]],
 
 def upload_scan(server: str, api_key: str, zip_bytes: bytes,
                 filename: str, project_id: str | None = None) -> str:
-    fields: list[tuple[str, str]] = []
+    # Running `braimsec scan <path>` is the confirmation: the caller
+    # asserts they own the code or have permission to scan it (see the
+    # scan subcommand help). The API rejects scans without this field.
+    fields: list[tuple[str, str]] = [("permission_confirmed", "true")]
     if project_id:
         fields.append(("project_id", project_id))
     # Sanitize like the server does: basename only, never a path.
@@ -550,7 +553,11 @@ def build_parser() -> argparse.ArgumentParser:
                    help="API key (default: BRAIMSEC_API_KEY; never printed)")
     sub = p.add_subparsers(dest="command")
 
-    s = sub.add_parser("scan", help="Zip a path, scan it, wait for results.")
+    s = sub.add_parser(
+        "scan", help="Zip a path, scan it, wait for results.",
+        description="Zip a path and scan it. By running this you confirm "
+                    "you own the code or have permission to scan it "
+                    "(sent as permission_confirmed=true).")
     s.add_argument("path", help="File or directory to scan")
     s.add_argument("--project", default=None, help="Project ID to file the scan under")
     s.add_argument("--fail-on", default="never", choices=GATE_CHOICES,
