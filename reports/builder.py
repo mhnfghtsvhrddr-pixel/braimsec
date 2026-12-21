@@ -33,6 +33,12 @@ except Exception:  # noqa: BLE001
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "..", "scanner"))
 try:
+    from risk import sort_by_risk, score_finding  # noqa: E402
+except Exception:  # noqa: BLE001
+    sort_by_risk = None
+    score_finding = None
+
+try:
     from taintflow import extract_taint_path, _is_taint_rule  # noqa: E402
 except Exception:  # noqa: BLE001
     extract_taint_path = None
@@ -40,11 +46,11 @@ except Exception:  # noqa: BLE001
     def _is_taint_rule(rule_id):  # fallback if taintflow import fails
         return bool(rule_id) and "braimsec.taint." in rule_id
 
-REPORT_VERSION = "1.2.0"
+REPORT_VERSION = "1.3.0"
 MAP_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "compliance_map.yaml")
 
-SEVERITY_RANK = {"note": 0, "warning": 1, "error": 2}
+SEVERITY_RANK = {"note": 0, "medium": 1, "warning": 2, "error": 3}
 
 # Posture grade from DETERMINISTIC error count (v1.1 heuristic, documented):
 # the grade counts engine-reported error-severity findings and never depends
@@ -148,11 +154,26 @@ def _grade(deterministic_errors):
 
 
 def _ordered(findings):
+    """Risk-first ordering (scanner/risk.py): contextual score desc,
+    so a known-exploited CVE or a prod private key outranks a plain
+    critical in a test fixture. Falls back to severity ordering when
+    the risk module is unavailable."""
+    if sort_by_risk is not None:
+        return sort_by_risk(list(findings))
     return sorted(
         findings,
-        key=lambda f: (-SEVERITY_RANK.get(f.get("severity") or "warning", 1),
+        key=lambda f: (-SEVERITY_RANK.get(f.get("severity") or "warning", 2),
                        -(f.get("ai_confidence") or 0),
                        f.get("id") or 0))
+
+
+def _risk_of(f):
+    risk = f.get("risk")
+    if isinstance(risk, dict) and "score" in risk:
+        return risk
+    if score_finding is not None:
+        return score_finding(f)
+    return None
 
 
 def _taint_trace(finding, target_dir):
@@ -230,7 +251,7 @@ def build_report(scan, findings, prev=None, target_dir=None,
                           "a report without scope is dishonest")
 
     findings = _ordered(list(findings or []))
-    counts = {"error": 0, "warning": 0, "note": 0}
+    counts = {"error": 0, "warning": 0, "medium": 0, "note": 0}
     for f in findings:
         counts[f.get("severity") or "warning"] = \
             counts.get(f.get("severity") or "warning", 0) + 1
@@ -239,12 +260,16 @@ def build_report(scan, findings, prev=None, target_dir=None,
                               if _is_error(f) and _ai_confirmed(f))
 
     # --- 1. executive ----------------------------------------------------
+    # Top risks by contextual risk score (findings are already
+    # risk-ordered), not merely the first criticals encountered.
     top3 = []
-    for f in [x for x in findings if x.get("severity") == "error"][:3]:
+    for f in findings[:3]:
         ai = f.get("ai_verdict") not in (None, "", "skipped")
         top3.append({
             "finding_id": f.get("id"), "file": f.get("file"),
             "line": f.get("line"), "message": f.get("message"),
+            "severity": f.get("severity"),
+            "risk": _risk_of(f),
             "provenance": "ai" if ai else "deterministic",
             "confidence": f.get("ai_confidence"),
         })
@@ -253,6 +278,7 @@ def build_report(scan, findings, prev=None, target_dir=None,
                  "prev_finished_at": prev.get("finished_at"),
                  "error": counts["error"] - prev["counts"].get("error", 0),
                  "warning": counts["warning"] - prev["counts"].get("warning", 0),
+                 "medium": counts["medium"] - prev["counts"].get("medium", 0),
                  "note": counts["note"] - prev["counts"].get("note", 0),
                  "grade": {"prev": prev.get("grade"),
                            "now": _grade(det_errors)},
@@ -302,13 +328,21 @@ def build_report(scan, findings, prev=None, target_dir=None,
                                    "map_version":
                                    compliance_map().get("version"),
                                    "provenance": "deterministic"},
+            "risk": _risk_of(f),
             "evidence": {"tool": f.get("tool"),
                          "rule_id": f.get("rule_id"),
                          "file": f.get("file"), "line": f.get("line"),
+                         "end_line": f.get("end_line") or f.get("line"),
                          "col": f.get("col"),
                          "message": f.get("message"),
-                         "source": "engine finding (stored); no code "
-                                   "snippet is retained by design",
+                         # Limited excerpt, secret-masked before storage
+                         # (scanner/evidence.py); None for findings from
+                         # scans that predate evidence retention.
+                         "snippet": f.get("snippet"),
+                         "snippet_start_line": f.get("snippet_start_line"),
+                         "source": "engine finding (stored); snippet is a "
+                                   "limited excerpt masked before storage, "
+                                   "never the full file",
                          "provenance": "deterministic"},
             "verification_status": (
                 "not_verified" if prev_fps is None else
