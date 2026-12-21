@@ -196,6 +196,14 @@ def render_pdf(report):
                    f"warnings {d['warning']:+d}, notes {d['note']:+d}; "
                    f"grade {d['grade']['prev']} -> {d['grade']['now']}.",
               size=10)
+    ver = report.get("verification") or {}
+    vc = ver.get("counts") or {}
+    _para(pdf, f"Findings: {exe['total_findings']} in "
+               f"{exe.get('affected_files', 0)} affected file(s). "
+               f"Post-fix verification: {ver.get('status', 'not_verified')} "
+               f"(new {vc.get('new', 0)}, persisting "
+               f"{vc.get('persisting', 0)}, fixed {vc.get('fixed', 0)}, "
+               f"not verified {vc.get('not_verified', 0)}).", size=10)
     _h(pdf, "Top risks", 2)
     if not exe["top_risks"]:
         _para(pdf, "No error-severity findings.", size=10)
@@ -215,6 +223,10 @@ def render_pdf(report):
                 f"{f['file']}:{f['line']}", 3)
         _para(pdf, f["message"] or "", size=10)
         _para(pdf, f"Rule: {f['tool']}/{f['rule_id']}", size=9)
+        _para(pdf, "Verification status: "
+                   f"{f.get('verification_status', 'not_verified')} "
+                   "(rescan comparison; absence is evidence, not proof)",
+              size=9)
         ai = f["ai"]
         if ai["provenance"] == "ai":
             _para(pdf, f"AI verdict: {ai['verdict']}"
@@ -226,7 +238,7 @@ def render_pdf(report):
                   size=10)
         comp = f["compliance"]
         if comp.get("unmapped"):
-            _para(pdf, "Compliance: unmapped "
+            _para(pdf, "Reference mapping: unmapped "
                        f"(map v{comp.get('map_version')})", size=9)
         else:
             parts = []
@@ -234,7 +246,9 @@ def render_pdf(report):
                 parts.append(f"OWASP {comp['owasp']['code']}")
             if comp.get("cwe"):
                 parts.append(comp["cwe"]["id"])
-            _para(pdf, "Compliance: " + ", ".join(parts) +
+            if comp.get("wstg"):
+                parts.append(comp["wstg"]["id"])
+            _para(pdf, "Reference mapping: " + ", ".join(parts) +
                        f"  (map v{comp.get('map_version')})", size=9)
         if f.get("taint_trace"):
             _para(pdf, "Exploitation path (deterministic):", size=10,
@@ -278,7 +292,7 @@ def render_pdf(report):
 
     # ---- 4. compliance ---------------------------------------------------
     pdf.add_page()
-    _h(pdf, "4. Compliance mapping", 1)
+    _h(pdf, "4. Reference mapping (OWASP / CWE / WSTG)", 1)
     comp = report["compliance"]
     _para(pdf, f"Mapping version: {comp['map_version']} (conservative — "
                "unmapped findings are reported as unmapped, never "
@@ -292,7 +306,12 @@ def render_pdf(report):
     if comp.get("by_iso"):
         for code, n in sorted(comp["by_iso"].items()):
             _para(pdf, f"- ISO 27001 {code}: {n} finding(s)", size=10)
+    if comp.get("by_wstg"):
+        for code, n in sorted(comp["by_wstg"].items()):
+            _para(pdf, f"- OWASP WSTG {code}: {n} finding(s)", size=10)
     _para(pdf, f"Unmapped findings: {comp['unmapped']}", size=10)
+    if comp.get("reference_disclaimer"):
+        _para(pdf, comp["reference_disclaimer"], size=9, style="I")
 
     # ---- 5. fix plan -----------------------------------------------------
     _h(pdf, "5. Fix plan", 1)
@@ -308,5 +327,18 @@ def render_pdf(report):
     for q in fp["architectural"]:
         _para(pdf, f"[ ] F{q['finding_id']} [{q['effort']}] "
                    f"{q['file']}:{q['line']} — {q['message']}", size=10)
+
+    # ---- 6. post-fix verification ---------------------------------------
+    _h(pdf, "6. Post-fix verification", 1)
+    ver = report.get("verification") or {}
+    _para(pdf, ver.get("note") or "Not verified.", size=10)
+    if ver.get("fixed"):
+        _h(pdf, "Fixed since baseline (absent in this scan)", 2)
+        for q in ver["fixed"]:
+            _para(pdf, f"[x] {q['file']}:{q['line']} — {q['message']}",
+                  size=10)
+    elif ver.get("status") == "compared":
+        _para(pdf, "No baseline findings disappeared in this scan.",
+              size=10)
 
     return bytes(pdf.output())
