@@ -59,6 +59,9 @@ def fan_out(db, org_id: str, *, event: str, scan_id: str, severity: str,
     ``payload`` is the exact JSON sent to webhook URLs (and replayed by
     resend); human texts are derived from it via the registered builder.
     Never raises: a broken channel must not kill the others.
+    Returns the number of channel deliveries attempted (0 when the org
+    configured no channel at all) so callers can decide whether the
+    alert counts as notified.
     """
     from scheduler import send_alert  # noqa: E402
     from telegram_alerts import send_telegram  # noqa: E402
@@ -68,7 +71,11 @@ def fan_out(db, org_id: str, *, event: str, scan_id: str, severity: str,
 
     texts = build_texts(event, payload)
 
+    attempted = 0
+
     def _rec(channel, recipient, status, attempts, err):
+        nonlocal attempted
+        attempted += 1
         try:
             record(db, org_id, event=event, scan_id=scan_id,
                    severity=severity, count=count, webhook_url=webhook_url,
@@ -152,3 +159,4 @@ def fan_out(db, org_id: str, *, event: str, scan_id: str, severity: str,
         _rec("email", r["email"], "sent" if ok else "failed", attempts, err)
 
     db.commit()
+    return attempted
