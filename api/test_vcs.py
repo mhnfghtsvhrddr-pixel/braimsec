@@ -400,6 +400,8 @@ def test_register_repo_gitlab_no_encrypted_secret(ctx):
       "alert_severity": "critical", "webhook_url": WEBHOOK}, "bad severity"),
     ({"provider": "github", "repo_url": "https://github.com/o/r",
       "webhook_url": "https://evil.com/hook"}, "bad webhook"),
+    ({"provider": "github", "repo_url": "https://github.com/o/r",
+      "webhook_url": "not-a-url"}, "malformed webhook"),
 ])
 def test_register_repo_validation(ctx, payload, why):
     c = TestClient(main.app)
@@ -420,6 +422,24 @@ def test_register_repo_without_webhook_is_email_only(ctx):
     rr = c.delete(f"/api/vcs/repos/{body['id']}",
                   headers=_h(ctx["member"]))
     assert rr.status_code == 200
+
+
+def test_register_repo_empty_webhook_and_dashboard_optional(ctx):
+    """Explicit "" (dashboard sends this) links fine; UI labels it optional
+    and must not block an empty alert webhook (Mahmoud, 2026-12-21)."""
+    c = TestClient(main.app)
+    r = c.post("/api/vcs/repos", headers=_h(ctx["member"]), json={
+        "provider": "github", "repo_url": _repo_url(), "branch": "main",
+        "alert_severity": "warning", "webhook_url": ""})
+    assert r.status_code == 200, r.text
+    assert r.json()["webhook_url"] == ""
+    rr = c.delete(f"/api/vcs/repos/{r.json()['id']}",
+                  headers=_h(ctx["member"]))
+    assert rr.status_code == 200
+    dash = c.get("/").text
+    assert "(اختياري)" in dash and "(optional)" in dash
+    assert "vcs.need_wh" not in dash
+    assert 'if (body.webhook_url && !body.webhook_url.startsWith("https://"))' in dash
 
 
 def test_repo_rbac(ctx):
