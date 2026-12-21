@@ -11,10 +11,11 @@
 # - Rules are written for RECALL on the gap families: sources are web/user
 #   inputs, sinks are the dangerous call arguments. Taint mode means a
 #   constant URL/path never fires — that alone removes the bulk of noise.
-# - The SSRF rules deliberately ship WITHOUT pattern sanitizers: real
-#   SSRF sanitization is an allowlist check, which cannot be expressed as
-#   a syntactic pattern. The AI review layer (FINDING_SYSTEM) is the
-#   precision filter for these, by product architecture.
+# - The SSRF rules ship an allowlist-guard sanitizer (2026-12-21,
+#   benchmark-driven): `if url not in ALLOWED: raise/return` by-side-effect
+#   sanitizes the guarded variable. Verified on paired vuln/safe corpus
+#   samples; other validation shapes still fire and the AI review layer
+#   remains the precision filter for those.
 # - The file rules DO ship sanitizers (secure_filename, os.path.basename)
 #   because those are the canonical, syntactic fixes for the sink.
 # - Rule IDs are namespaced `braimsec.taint.*` so they are distinguishable
@@ -56,6 +57,13 @@ rules:
               - pattern: request.POST[...]
               - pattern: input(...)
               - pattern: sys.argv[...]
+    pattern-sanitizers:
+      - by-side-effect: true
+        patterns:
+          - pattern: |
+              if $X not in $ALLOWED:
+                  ...
+          - focus-metavariable: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -101,6 +109,13 @@ rules:
               - pattern: request.POST[...]
               - pattern: input(...)
               - pattern: sys.argv[...]
+    pattern-sanitizers:
+      - by-side-effect: true
+        patterns:
+          - pattern: |
+              if $X not in $ALLOWED:
+                  ...
+          - focus-metavariable: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
