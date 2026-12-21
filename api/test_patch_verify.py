@@ -83,8 +83,9 @@ def seeded(tmp_path):
 def _stub_verify(monkeypatch, verdict=None):
     calls = []
 
-    def fake(finding, target_dir, diff):
+    def fake(finding, target_dir, diff, **kw):
         calls.append((finding, target_dir, diff))
+        assert kw.get("run_tests") is True  # project tests requested
         return dict(verdict or CANNED)
 
     monkeypatch.setattr(main, "verify_patch", fake)
