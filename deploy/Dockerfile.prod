@@ -53,6 +53,8 @@ COPY scanner/ ./scanner/
 COPY ai/ ./ai/
 COPY reports/ ./reports/
 COPY dashboard/ ./dashboard/
+# KPI dashboard reads benchmark accuracy live from this file.
+COPY benchmark/results.json ./benchmark/results.json
 
 # --- Non-root runtime user ------------------------------------------------
 # The API, worker and beat all run as uid/gid 10001 (never root). Every
