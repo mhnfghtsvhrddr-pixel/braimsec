@@ -1,0 +1,3 @@
+# SAFE: requests 2.33.0, patched release with no known OSV advisories
+# at corpus creation time.
+requests==2.33.0
