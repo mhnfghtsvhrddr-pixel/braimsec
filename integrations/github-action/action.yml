@@ -94,6 +94,7 @@ runs:
         HTTP_CODE="$(curl -sS -o "$TMP_DIR/create.json" -w '%{http_code}' \
           -H "X-API-Key: $API_KEY" \
           -F "file=@$TMP_DIR/workspace.zip;filename=workspace.zip" \
+          -F "permission_confirmed=true" \
           "$API_URL/api/scans")"
         case "$HTTP_CODE" in
           2*) ;;
