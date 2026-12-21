@@ -136,6 +136,33 @@ def test_issue_is_idempotent_per_scan(ctx):
     assert first["cert_number"] == second["cert_number"]
 
 
+def test_revoked_certificate_is_not_reminted_for_same_scan(ctx):
+    # Regression: issue_for_scan used to ignore revoked rows, so a
+    # member calling POST /api/scans/{id}/certificate after an admin
+    # revoked the certificate minted a fresh valid number, silently
+    # undoing the revocation. The existing (revoked) cert must come
+    # back instead; a new certificate requires a new scan.
+    scan_id = _scan(ctx)
+    cert = certmod.issue_for_scan(scan_id)
+    certmod.revoke_certificate(cert["cert_number"])
+    again = certmod.issue_for_scan(scan_id)
+    assert again["cert_number"] == cert["cert_number"]
+    assert again["status"] == "revoked"
+    r = client.post(f"/api/scans/{scan_id}/certificate",
+                    headers=_h(ctx["member"]))
+    assert r.status_code == 200
+    assert r.json()["cert_number"] == cert["cert_number"]
+    assert r.json()["status"] == "revoked"
+    assert r.json()["valid"] is False
+    db = get_db()
+    try:
+        n = db.execute("SELECT COUNT(*) c FROM certificates"
+                       " WHERE scan_id=?", (scan_id,)).fetchone()["c"]
+    finally:
+        db.close()
+    assert n == 1
+
+
 @pytest.mark.parametrize("severities", [["error"], ["critical"],
                                         ["warning"], ["high"],
                                         ["note", "error"]])
