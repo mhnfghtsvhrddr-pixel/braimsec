@@ -585,6 +585,18 @@ def _new_scan(org_id: str, target_name: str, target_dir: str,
     (the public trial): the scan is still recorded, just not billed
     against the owning org's plan quota.
     """
+    # The completion-webhook signing secret is shown once in the
+    # response and stored Fernet-encrypted (enc:v1: prefix); the raw
+    # value never reaches the DB. Fail closed before consuming quota
+    # if encryption is unavailable — never fall back to plaintext.
+    stored_webhook_secret = None
+    if webhook_secret:
+        from secret_crypto import encrypt_at_rest
+        try:
+            stored_webhook_secret = encrypt_at_rest(webhook_secret)
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(
+                503, "Webhook secret encryption unavailable.") from e
     if consume_quota and not consume_scan(org_id):
         allowed, used, quota = quota_status(org_id)
         raise HTTPException(
@@ -600,7 +612,7 @@ def _new_scan(org_id: str, target_name: str, target_dir: str,
         " vcs_repo_id, commit_sha)"
         " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
         (scan_id, org_id, target_name, "queued", now(),
-         webhook_url, webhook_secret, target_dir, project_id,
+         webhook_url, stored_webhook_secret, target_dir, project_id,
          vcs_repo_id, commit_sha))
     db.commit()
     db.close()
