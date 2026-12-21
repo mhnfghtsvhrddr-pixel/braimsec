@@ -48,8 +48,8 @@ def _fresh_limiter():
 def ctx():
     ensure_owner_org()
     uid = os.urandom(4).hex()
-    org = create_org(f"CertCo_{uid}", plan="free")
-    other = create_org(f"CertOther_{uid}", plan="free")
+    org = create_org(f"CertCo_{uid}", plan="pro")  # catalog feature gate
+    other = create_org(f"CertOther_{uid}", plan="pro")  # catalog feature gate
     member = provision_key(org, f"cert-member-{uid}", actor="owner",
                            role="member")
     viewer = provision_key(org, f"cert-viewer-{uid}", actor="owner",
