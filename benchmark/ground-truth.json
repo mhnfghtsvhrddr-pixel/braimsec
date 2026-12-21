@@ -1,5 +1,5 @@
 {
-  "description": "Hand-labeled planted-vulnerability corpus: each vulnerable sample contains exactly one documented flaw at sink_line; each safe sample is the hardened counterpart pattern. File-level scoring: a sample counts as detected if the tool reports >=1 finding in that file.",
+  "description": "Hand-labeled planted-vulnerability corpus: each vulnerable sample contains exactly one documented flaw at sink_line; each safe sample is the hardened counterpart pattern (including secret-placeholder traps and patched dependency versions). File-level scoring: a sample counts as detected if the tool reports >=1 finding in that file. Sample paths are relative to corpus/ and may live in subdirectories (sca/, docker/, tf/, gha/). Secret values are invented fakes in realistic formats; SCA versions were checked against OSV at corpus creation time (vulnerable = known advisories, safe = none).",
   "samples": [
     {
       "file": "safe_bcrypt.py",
@@ -336,6 +336,307 @@
       "label": "vulnerable",
       "category": "yaml",
       "sink_line": 5
+    },
+    {
+      "file": "vuln_secret_aws_access_key.py",
+      "language": "secrets",
+      "label": "vulnerable",
+      "category": "aws_access_key",
+      "sink_line": 3
+    },
+    {
+      "file": "vuln_secret_github_token.js",
+      "language": "secrets",
+      "label": "vulnerable",
+      "category": "github_token",
+      "sink_line": 2
+    },
+    {
+      "file": "vuln_secret_slack_token.py",
+      "language": "secrets",
+      "label": "vulnerable",
+      "category": "slack_token",
+      "sink_line": 2
+    },
+    {
+      "file": "vuln_secret_sendgrid_key.js",
+      "language": "secrets",
+      "label": "vulnerable",
+      "category": "sendgrid_key",
+      "sink_line": 2
+    },
+    {
+      "file": "vuln_secret_jwt.py",
+      "language": "secrets",
+      "label": "vulnerable",
+      "category": "jwt",
+      "sink_line": 3
+    },
+    {
+      "file": "vuln_secret_generic_api_key.js",
+      "language": "secrets",
+      "label": "vulnerable",
+      "category": "generic_api_key",
+      "sink_line": 2
+    },
+    {
+      "file": "vuln_secret_private_key.py",
+      "language": "secrets",
+      "label": "vulnerable",
+      "category": "private_key",
+      "sink_line": 2
+    },
+    {
+      "file": "safe_secret_placeholder_your_key.py",
+      "language": "secrets",
+      "label": "safe",
+      "category": "placeholder",
+      "sink_line": null
+    },
+    {
+      "file": "safe_secret_placeholder_insert.js",
+      "language": "secrets",
+      "label": "safe",
+      "category": "placeholder",
+      "sink_line": null
+    },
+    {
+      "file": "safe_secret_changeme.py",
+      "language": "secrets",
+      "label": "safe",
+      "category": "placeholder",
+      "sink_line": null
+    },
+    {
+      "file": "safe_secret_xxxx_token.js",
+      "language": "secrets",
+      "label": "safe",
+      "category": "placeholder",
+      "sink_line": null
+    },
+    {
+      "file": "safe_secret_test_key.py",
+      "language": "secrets",
+      "label": "safe",
+      "category": "test_key",
+      "sink_line": null
+    },
+    {
+      "file": "safe_secret_sha256_checksum.py",
+      "language": "secrets",
+      "label": "safe",
+      "category": "hash_constant",
+      "sink_line": null
+    },
+    {
+      "file": "safe_secret_uuid.js",
+      "language": "secrets",
+      "label": "safe",
+      "category": "uuid_constant",
+      "sink_line": null
+    },
+    {
+      "file": "safe_secret_env_read.js",
+      "language": "secrets",
+      "label": "safe",
+      "category": "env_secret",
+      "sink_line": null
+    },
+    {
+      "file": "sca/vuln_pypi_requests/requirements.txt",
+      "language": "sca",
+      "label": "vulnerable",
+      "category": "sca_pypi",
+      "sink_line": 3
+    },
+    {
+      "file": "sca/safe_pypi_requests/requirements.txt",
+      "language": "sca",
+      "label": "safe",
+      "category": "sca_pypi",
+      "sink_line": null
+    },
+    {
+      "file": "sca/vuln_pypi_pyyaml/requirements.txt",
+      "language": "sca",
+      "label": "vulnerable",
+      "category": "sca_pypi",
+      "sink_line": 3
+    },
+    {
+      "file": "sca/safe_pypi_pyyaml/requirements.txt",
+      "language": "sca",
+      "label": "safe",
+      "category": "sca_pypi",
+      "sink_line": null
+    },
+    {
+      "file": "sca/vuln_npm_express/package-lock.json",
+      "language": "sca",
+      "label": "vulnerable",
+      "category": "sca_npm",
+      "sink_line": 15
+    },
+    {
+      "file": "sca/safe_npm_express/package-lock.json",
+      "language": "sca",
+      "label": "safe",
+      "category": "sca_npm",
+      "sink_line": null
+    },
+    {
+      "file": "sca/vuln_npm_minimist/package-lock.json",
+      "language": "sca",
+      "label": "vulnerable",
+      "category": "sca_npm",
+      "sink_line": 15
+    },
+    {
+      "file": "sca/safe_npm_minimist/package-lock.json",
+      "language": "sca",
+      "label": "safe",
+      "category": "sca_npm",
+      "sink_line": null
+    },
+    {
+      "file": "sca/vuln_go_jwt/go.mod",
+      "language": "sca",
+      "label": "vulnerable",
+      "category": "sca_go",
+      "sink_line": 7
+    },
+    {
+      "file": "sca/safe_go_jwt/go.mod",
+      "language": "sca",
+      "label": "safe",
+      "category": "sca_go",
+      "sink_line": null
+    },
+    {
+      "file": "sca/vuln_crates_regex/Cargo.lock",
+      "language": "sca",
+      "label": "vulnerable",
+      "category": "sca_crates",
+      "sink_line": 7
+    },
+    {
+      "file": "sca/safe_crates_regex/Cargo.lock",
+      "language": "sca",
+      "label": "safe",
+      "category": "sca_crates",
+      "sink_line": null
+    },
+    {
+      "file": "sca/vuln_rubygems_rexml/Gemfile.lock",
+      "language": "sca",
+      "label": "vulnerable",
+      "category": "sca_rubygems",
+      "sink_line": 6
+    },
+    {
+      "file": "sca/safe_rubygems_rexml/Gemfile.lock",
+      "language": "sca",
+      "label": "safe",
+      "category": "sca_rubygems",
+      "sink_line": null
+    },
+    {
+      "file": "vuln_py_open_redirect.py",
+      "language": "python",
+      "label": "vulnerable",
+      "category": "open_redirect",
+      "sink_line": 6
+    },
+    {
+      "file": "safe_py_open_redirect.py",
+      "language": "python",
+      "label": "safe",
+      "category": "open_redirect",
+      "sink_line": null
+    },
+    {
+      "file": "vuln_py_weak_hash_password.py",
+      "language": "python",
+      "label": "vulnerable",
+      "category": "weak_hash_password",
+      "sink_line": 5
+    },
+    {
+      "file": "safe_py_sha256_checksum.py",
+      "language": "python",
+      "label": "safe",
+      "category": "hash_checksum",
+      "sink_line": null
+    },
+    {
+      "file": "vuln_js_prototype_pollution.js",
+      "language": "javascript",
+      "label": "vulnerable",
+      "category": "prototype_pollution",
+      "sink_line": 8
+    },
+    {
+      "file": "safe_js_prototype_pollution.js",
+      "language": "javascript",
+      "label": "safe",
+      "category": "prototype_pollution",
+      "sink_line": null
+    },
+    {
+      "file": "vuln_ts_path_traversal.ts",
+      "language": "typescript",
+      "label": "vulnerable",
+      "category": "path_traversal",
+      "sink_line": 9
+    },
+    {
+      "file": "safe_ts_path_traversal.ts",
+      "language": "typescript",
+      "label": "safe",
+      "category": "path_traversal",
+      "sink_line": null
+    },
+    {
+      "file": "docker/vuln_root_user/Dockerfile",
+      "language": "dockerfile",
+      "label": "vulnerable",
+      "category": "root_user",
+      "sink_line": 6
+    },
+    {
+      "file": "docker/safe_non_root_user/Dockerfile",
+      "language": "dockerfile",
+      "label": "safe",
+      "category": "root_user",
+      "sink_line": null
+    },
+    {
+      "file": "tf/vuln_open_security_group/main.tf",
+      "language": "terraform",
+      "label": "vulnerable",
+      "category": "open_security_group",
+      "sink_line": 9
+    },
+    {
+      "file": "tf/safe_restricted_security_group/main.tf",
+      "language": "terraform",
+      "label": "safe",
+      "category": "open_security_group",
+      "sink_line": null
+    },
+    {
+      "file": "gha/vuln_script_injection/workflow.yml",
+      "language": "yaml",
+      "label": "vulnerable",
+      "category": "gha_script_injection",
+      "sink_line": 11
+    },
+    {
+      "file": "gha/safe_script_injection/workflow.yml",
+      "language": "yaml",
+      "label": "safe",
+      "category": "gha_script_injection",
+      "sink_line": null
     }
   ]
 }
