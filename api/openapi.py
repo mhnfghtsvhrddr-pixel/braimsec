@@ -3941,6 +3941,43 @@ _doc("POST", "/api/webhooks/dodo",
          "503": _err503("Dodo is not configured"),
      })
 
+
+_doc("POST", "/api/webhooks/whop",
+     tag="Webhooks",
+     summary="Whop webhook receiver",
+     description=("Public receiver for Whop webhooks. Verified per the "
+                  "Standard Webhooks spec as Whop implements it: "
+                  "HMAC-SHA256 over \"{webhook-id}.{timestamp}.{raw_body}\" "
+                  "keyed by the literal ws_ secret, checked against the "
+                  "webhook-signature header, with a 300s replay window. "
+                  "payment.succeeded activates the plan mapped from the "
+                  "Whop product_id for the BraimSec account registered "
+                  "with the buyer email, idempotently on the event id; "
+                  "membership and refund events cancel at period end. "
+                  "503 while Whop is unconfigured (Whop retries); 200 on "
+                  "a valid signature even for ignored events; 400 only "
+                  "on a bad signature or bad JSON."),
+     auth="public", min_role=None, org_scope=False, rate_limit="600/minute",
+     params=[],
+     request_body=_body("Whop webhook event.",
+                        {"id": "msg_...",
+                         "type": "payment.succeeded",
+                         "data": {"id": "pay_...",
+                                  "product_id": "prod_...",
+                                  "customer_email": "buyer@acme.com",
+                                  "total": {"amount": "40.00",
+                                            "currency": "usd"}}},
+                        content_type="application/json"),
+     responses={
+         "200": _resp("Event processed.",
+                      {"ok": True, "verdict": "fulfilled",
+                       "detail": "fulfilled"}),
+         "400": _resp("Bad signature or bad JSON.",
+                      {"ok": False, "error": "bad signature"}),
+         "429": _err429(),
+         "503": _err503("Whop is not configured"),
+     })
+
 # ============================ Auth =========================================
 
 _doc("POST", "/api/auth/register",
