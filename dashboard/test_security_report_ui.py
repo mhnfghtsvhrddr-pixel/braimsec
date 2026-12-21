@@ -170,8 +170,8 @@ def test_report_css_sec_prefixed_and_phone_safe():
                    "@media (max-width: 640px)"):
         assert needle in h, needle
     # dark identity kept; no light Helium copy
-    assert "--bg: #0a0e14" in h
-    assert "--accent: #22d3ee" in h
+    assert "--bg: #050c1d" in h
+    assert "--accent: #38e1ff" in h
 
 
 def test_dashboard_js_syntax():
