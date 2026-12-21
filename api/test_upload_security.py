@@ -55,6 +55,7 @@ def _upload(client, filename, payload, workdir, monkeypatch):
     return client.post(
         "/api/scans",
         headers=HEADERS,
+        data={"permission_confirmed": "true"},
         files={"file": (filename, payload, "application/zip")},
     )
 
