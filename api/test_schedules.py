@@ -172,7 +172,7 @@ def _create(client, key, **kw):
             or os.path.join(main.SCAN_ROOT, "pytest-sched-x"),
             "frequency": "daily", "run_time": "02:00",
             "timezone": "UTC", "alert_severity": "warning",
-            "webhook_url": WEBHOOK}
+            "webhook_url": WEBHOOK, "permission_confirmed": True}
     body.update(kw)
     return client.post("/api/schedules", json=body, headers=_h(key))
 
