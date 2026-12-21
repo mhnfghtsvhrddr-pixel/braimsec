@@ -352,16 +352,16 @@ def setup_html() -> str:
 <meta name="referrer" content="no-referrer">
 <title>إعداد كلمة سر لوحة BraimSec</title>
 <style>
-body{font-family:system-ui,sans-serif;background:#0b1020;color:#e6e9f5;
+body{font-family:Tajawal,Inter,system-ui,sans-serif;background:#050c1d;color:#e6e9f5;
 margin:0;padding:24px 16px}
 main{max-width:520px;margin:0 auto}
-.card{background:#121833;border:1px solid #2a3358;border-radius:14px;
+.card{background:#0a1730;border:1px solid #1b2c52;border-radius:14px;
 padding:20px}
 input{width:100%;box-sizing:border-box;padding:12px;border-radius:8px;
-border:1px solid #2a3358;background:#0b1020;color:#e6e9f5;font-size:16px;
+border:1px solid #1b2c52;background:#050c1d;color:#e6e9f5;font-size:16px;
 margin-bottom:12px}
 button{width:100%;padding:13px;border:0;border-radius:8px;
-background:#4f6df5;color:#fff;font-size:16px;cursor:pointer}
+background:#2f6bff;color:#fff;font-size:16px;cursor:pointer}
 #msg{min-height:22px;margin-top:12px}
 .muted{color:#9aa3c7;font-size:14px;line-height:1.7}
 a{color:#8fb0ff}
@@ -420,28 +420,28 @@ def dashboard_html() -> str:
 <meta name="robots" content="noindex, nofollow">
 <title>لوحة زوار BraimSec</title>
 <style>
-body{font-family:system-ui,sans-serif;background:#0b1020;color:#e6e9f5;
+body{font-family:Tajawal,Inter,system-ui,sans-serif;background:#050c1d;color:#e6e9f5;
 margin:0;padding:24px 16px 48px}
 main{max-width:860px;margin:0 auto}
 h1{font-size:26px;margin:0 0 4px} p.sub{color:#9aa3c7;margin:0 0 20px}
-.card{background:#121833;border:1px solid #2a3358;border-radius:14px;
+.card{background:#0a1730;border:1px solid #1b2c52;border-radius:14px;
 padding:18px;margin-bottom:16px}
 .row{display:flex;gap:10px;flex-wrap:wrap}
 input{flex:1;min-width:220px;padding:12px;border-radius:8px;
-border:1px solid #2a3358;background:#0b1020;color:#e6e9f5;font-size:15px}
-button{padding:12px 20px;border:0;border-radius:8px;background:#4f6df5;
+border:1px solid #1b2c52;background:#050c1d;color:#e6e9f5;font-size:15px}
+button{padding:12px 20px;border:0;border-radius:8px;background:#2f6bff;
 color:#fff;font-size:15px;cursor:pointer}
-button.ghost{background:#1b2350;border:1px solid #2a3358}
+button.ghost{background:#0a1730;border:1px solid #1b2c52}
 #msg{color:#ffb4b4;min-height:20px;margin-top:10px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
 gap:12px}
-.num{background:#121833;border:1px solid #2a3358;border-radius:14px;
+.num{background:#0a1730;border:1px solid #1b2c52;border-radius:14px;
 padding:16px;text-align:center}
 .num b{display:block;font-size:34px;line-height:1.1}
 .num span{color:#9aa3c7;font-size:14px}
 h2{font-size:19px;margin:26px 0 10px}
 table{width:100%;border-collapse:collapse;font-size:14px}
-th,td{border-bottom:1px solid #2a3358;padding:8px 6px;text-align:right}
+th,td{border-bottom:1px solid #1b2c52;padding:8px 6px;text-align:right}
 th{color:#9aa3c7}
 ul{margin:0;padding-inline-start:20px;line-height:1.9}
 .muted{color:#9aa3c7;font-size:13px}
@@ -468,6 +468,24 @@ ul{margin:0;padding-inline-start:20px;line-height:1.9}
     <button class="ghost" id="refresh">تحديث الأرقام</button>
   </div>
   <div class="grid" id="cards"></div>
+
+  <h2 id="kpi-title">مؤشرات الشهر</h2>
+  <div class="card">
+    <div class="row" style="align-items:center">
+      <input id="kpi-month" type="month" style="flex:0 1 200px">
+      <button class="ghost" id="kpi-load">عرض الشهر</button>
+      <button class="ghost" id="lang-toggle">English</button>
+    </div>
+    <div class="grid" id="kpi-cards" style="margin-top:14px"></div>
+    <ul id="kpi-notes" style="margin-top:12px"></ul>
+    <h2 id="kpi-history-title">آخر 6 أشهر</h2>
+    <div style="overflow-x:auto"><table><thead><tr id="kpi-history-head">
+    </tr></thead><tbody id="kpi-history"></tbody></table></div>
+    <h2 id="goals-title">أهداف أولية (قابلة للتعديل)</h2>
+    <div id="goals-form"></div>
+    <button id="goals-save" style="margin-top:10px">حفظ الأهداف</button>
+    <div id="goals-msg" class="muted"></div>
+  </div>
 
   <h2>أهم الصفحات (آخر 30 يوم)</h2>
   <div class="card"><ul id="pages"></ul></div>
@@ -544,6 +562,99 @@ function render(d){
   $("login-card").hidden = true;
   $("dash").hidden = false;
 }
+var LANG = "ar";
+var KT = {
+ ar:{title:"مؤشرات الشهر",hist:"آخر 6 أشهر",goals:"أهداف أولية (قابلة للتعديل)",
+  save:"حفظ الأهداف",saved:"انحفظت الأهداف ✅",nodata:"بيانات غير كافية بعد",
+  visitors:"زائر",signups:"تسجيل جديد",signupRate:"معدل التسجيل",
+  paid:"عميل دافع",conversion:"التحويل لاشتراك مدفوع",retention:"الاحتفاظ",
+  recall:"دقة الكشف (recall)",fp:"إنذارات كاذبة",median:"وسيط زمن الفحص (ثانية)",
+  costPaid:"تكلفة لكل عميل دافع ($)",costTotal:"تكلفة التشغيل التقديرية ($)",
+  month:"الشهر",scans:"فحوصات منتهية",goal:"الهدف الأولي",
+  notes:["الدافع = فاتورة مدفوعة مؤكدة فقط، التجربة ما بتنحسب.",
+   "التكلفة تقديرية: سيرفر + دومين + استعمال ذكاء اصطناعي.",
+   "أرقام الزوار مؤشر من موقعنا، ممكن يوصلها حدث وهمي."]},
+ en:{title:"Monthly KPIs",hist:"Last 6 months",goals:"Initial goals (editable)",
+  save:"Save goals",saved:"Goals saved",nodata:"Not enough data yet",
+  visitors:"Visitors",signups:"New signups",signupRate:"Signup rate",
+  paid:"Paid customers",conversion:"Conversion to paid",retention:"Retention",
+  recall:"Detection recall",fp:"False positives",median:"Median scan (sec)",
+  costPaid:"Cost per paid customer ($)",costTotal:"Est. operating cost ($)",
+  month:"Month",scans:"Finished scans",goal:"Initial goal",
+  notes:["Paid = confirmed paid invoice only; trials never count.",
+   "Cost is an estimate: server + domain + AI usage.",
+   "Visitor numbers are a first-party indicator; fake events possible."]}
+};
+var lastKpi = null;
+function pct(v){ return v === null || v === undefined ? KT[LANG].nodata
+  : (v*100).toFixed(1) + "%"; }
+function num(v){ return v === null || v === undefined ? KT[LANG].nodata
+  : String(Math.round(v*100)/100); }
+function renderKpi(d){
+  lastKpi = d;
+  var t = KT[LANG], c = d.current, g = d.goals, a = d.accuracy;
+  $("kpi-title").textContent = t.title + " — " + d.month;
+  $("kpi-history-title").textContent = t.hist;
+  $("goals-title").textContent = t.goals;
+  $("goals-save").textContent = t.save;
+  $("lang-toggle").textContent = LANG === "ar" ? "English" : "عربي";
+  document.documentElement.lang = LANG;
+  document.documentElement.dir = LANG === "ar" ? "rtl" : "ltr";
+  var cards = [
+    [c.visitors, t.visitors], [c.signups, t.signups],
+    [pct(c.signup_rate), t.signupRate + " (" + t.goal + " " + pct(g.signup_rate) + ")"],
+    [c.paid_customers, t.paid],
+    [pct(c.conversion_rate), t.conversion + " (" + t.goal + " " + pct(g.conversion_rate) + ")"],
+    [pct(c.retention.rate), t.retention + " (" + t.goal + " " + pct(g.retention_rate) + ")"],
+    [a.available ? pct(a.recall) : t.nodata,
+     t.recall + " (" + t.goal + " " + pct(g.recall) + ")"],
+    [a.available ? pct(a.false_positive_rate) : t.nodata,
+     t.fp + " (" + t.goal + " ≤" + pct(g.false_positive_rate) + ")"],
+    [num(c.scan_duration_seconds.median),
+     t.median + " (" + t.goal + " ≤" + g.median_scan_seconds + ")"],
+    [num(c.operating_cost.per_paid_customer_usd),
+     t.costPaid + " (" + t.goal + " ≤" + g.cost_per_paid_usd + ")"],
+    [num(c.operating_cost.total_usd), t.costTotal],
+    [c.scans_finished, t.scans]
+  ];
+  var grid = $("kpi-cards"); grid.textContent = "";
+  cards.forEach(function(x){
+    var box = document.createElement("div"); box.className = "num";
+    box.appendChild(el("b", String(x[0])));
+    box.appendChild(el("span", x[1]));
+    grid.appendChild(box);
+  });
+  fillList("kpi-notes", t.notes, "");
+  var head = $("kpi-history-head"); head.textContent = "";
+  [t.month,t.visitors,t.signups,t.paid,t.scans].forEach(function(h){
+    head.appendChild(el("th", h)); });
+  var tb = $("kpi-history"); tb.textContent = "";
+  d.history.forEach(function(h){
+    var tr = document.createElement("tr");
+    [h.month,h.visitors,h.signups,h.paid_customers,h.scans_finished]
+      .forEach(function(v){ tr.appendChild(el("td", String(v))); });
+    tb.appendChild(tr);
+  });
+  var form = $("goals-form"); form.textContent = "";
+  Object.keys(g).forEach(function(k){
+    var row = document.createElement("div"); row.className = "row";
+    row.style.marginBottom = "8px";
+    var lab = el("span", k); lab.style.flex = "1 1 180px";
+    var inp = document.createElement("input");
+    inp.type = "number"; inp.step = "any"; inp.min = "0";
+    inp.value = g[k]; inp.dataset.goal = k; inp.style.flex = "0 1 140px";
+    row.appendChild(lab); row.appendChild(inp); form.appendChild(row);
+  });
+  if (!$("kpi-month").value) $("kpi-month").value = d.month;
+}
+function loadKpi(headers){
+  var m = $("kpi-month").value;
+  return fetch("/api/analytics/kpi" + (m ? "?month=" + m : ""),
+      {headers: headers})
+    .then(function(res){ return res.ok ? res.json() : null; })
+    .then(function(d){ if (d) renderKpi(d); })
+    .catch(function(){});
+}
 function loadSummary(headers){
   return fetch("/api/analytics/summary", {headers: headers})
     .then(function(res){
@@ -554,7 +665,7 @@ function loadSummary(headers){
       if (!res.ok) throw new Error("صار خطأ بالسيرفر، جرّب بعد شوي.");
       return res.json();
     })
-    .then(render)
+    .then(function(d){ render(d); loadKpi(headers); })
     .catch(function(e){ $("msg").textContent = e.message; });
 }
 function load(password){
@@ -587,5 +698,33 @@ $("refresh").addEventListener("click", function(){
 });
 var saved = sessionStorage.getItem("braimsec_analytics_session");
 if (saved) loadSummary({"X-Analytics-Session": saved});
+$("kpi-load").addEventListener("click", function(){
+  var sess = sessionStorage.getItem("braimsec_analytics_session");
+  if (sess) loadKpi({"X-Analytics-Session": sess});
+});
+$("lang-toggle").addEventListener("click", function(){
+  LANG = LANG === "ar" ? "en" : "ar";
+  if (lastKpi) renderKpi(lastKpi);
+});
+$("goals-save").addEventListener("click", function(){
+  var sess = sessionStorage.getItem("braimsec_analytics_session");
+  if (!sess) return;
+  var goals = {};
+  document.querySelectorAll("[data-goal]").forEach(function(inp){
+    goals[inp.dataset.goal] = parseFloat(inp.value);
+  });
+  fetch("/api/analytics/kpi/goals", {method: "POST",
+    headers: {"Content-Type": "application/json",
+              "X-Analytics-Session": sess},
+    body: JSON.stringify({goals: goals})})
+  .then(function(res){ return res.json().catch(function(){return {};})
+    .then(function(d){ return {ok: res.ok, d: d}; }); })
+  .then(function(r){
+    $("goals-msg").textContent = r.ok ? KT[LANG].saved
+      : ((r.d && r.d.detail) || "error");
+    if (r.ok) loadKpi({"X-Analytics-Session": sess});
+  })
+  .catch(function(){ $("goals-msg").textContent = "error"; });
+});
 </script>
 </main></body></html>"""
