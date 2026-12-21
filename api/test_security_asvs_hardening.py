@@ -301,13 +301,13 @@ def test_rejected_upload_leaves_nothing_on_disk(org, tmp_path, monkeypatch):
     with zipfile.ZipFile(buf, "w") as z:
         z.writestr("../evil.py", "x=1\n")
     r = client.post("/api/scans", headers=_h(member),
-                    files={"file": ("p.zip", buf.getvalue(),
+                    data={"permission_confirmed": "true"}, files={"file": ("p.zip", buf.getvalue(),
                                     "application/zip")})
     assert r.status_code == 400, r.text
     assert not workdir.exists() or not any(workdir.rglob("*"))
     # Non-zip payloads are likewise not retained.
     r = client.post("/api/scans", headers=_h(member),
-                    files={"file": ("p.zip", b"not a zip",
+                    data={"permission_confirmed": "true"}, files={"file": ("p.zip", b"not a zip",
                                     "application/zip")})
     assert r.status_code == 400, r.text
     assert not workdir.exists() or not any(workdir.rglob("*"))
