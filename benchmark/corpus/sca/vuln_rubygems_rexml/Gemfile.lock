@@ -1,0 +1,12 @@
+# VULN: rexml 3.2.4 has known CVEs (e.g. CVE-2021-28965,
+# CVE-2024-39910). Exact version pinned by the lockfile.
+GEM
+  remote: https://rubygems.org/
+  specs:
+    rexml (3.2.4)
+
+PLATFORMS
+  ruby
+
+DEPENDENCIES
+  rexml (= 3.2.4)
