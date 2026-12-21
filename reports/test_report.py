@@ -36,13 +36,13 @@ def _f(fid, **kw):
 # --- compliance map -------------------------------------------------------
 
 def test_map_versioned_and_conservative():
-    assert REPORT_VERSION == "1.2.0"
+    assert REPORT_VERSION == "1.3.0"
     # dotted check_id (as semgrep emits it) must match
     hit = lookup_compliance(
         "home.hatch.workspace.rules.braimsec.taint.ssrf-requests", "semgrep")
     assert hit["owasp"]["code"] == "A10:2021"
     assert hit["cwe"]["id"] == "CWE-918"
-    assert hit["map_version"] == "2.2.0"
+    assert hit["map_version"] == "2.3.0"
     assert hit["provenance"] == "deterministic"
     # v2.0.0: SOC 2 + ISO 27001 columns populated for mapped rules
     assert hit["soc2"]["code"] == "CC6.1"
@@ -55,7 +55,7 @@ def test_inject_rule_soc2_iso_mapping():
     assert hit["owasp"]["code"] == "A03:2021"
     assert hit["soc2"]["code"] == "CC6.1"
     assert hit["iso"]["code"] == "A.8.28"
-    assert hit["map_version"] == "2.2.0"
+    assert hit["map_version"] == "2.3.0"
 
 
 def test_iac_rule_soc2_iso_mapping():
@@ -67,7 +67,7 @@ def test_iac_rule_soc2_iso_mapping():
     assert hit["cwe"]["id"] == "CWE-732"
     assert hit["soc2"]["code"] == "CC6.1"
     assert hit["iso"]["code"] == "A.8.20"
-    assert hit["map_version"] == "2.2.0"
+    assert hit["map_version"] == "2.3.0"
     hit = lookup_compliance(
         "home.hatch.workspace.rules.braimsec.dockerfile.secrets-in-env",
         "semgrep")
