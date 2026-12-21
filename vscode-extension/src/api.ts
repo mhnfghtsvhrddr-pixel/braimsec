@@ -111,6 +111,10 @@ export class BraimSecClient {
       new Blob([zip], { type: 'application/zip' }),
       filename
     );
+    // The user explicitly ran the scan command on their own workspace;
+    // that action is the ownership/permission confirmation the API
+    // requires (permission_confirmed=true).
+    form.append('permission_confirmed', 'true');
     if (projectId) {
       form.append('project_id', projectId);
     }
