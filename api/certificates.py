@@ -154,14 +154,17 @@ def issue_for_scan(scan_id: str, db=None, owner_name: str | None = None,
     Returns the certificate dict, or None when the scan is not eligible
     (not done, or critical/high findings). Idempotent per scan: a
     redelivered completion hook returns the already-issued certificate
-    instead of minting a second one. Raises CertificateError only for
-    a missing scan.
+    instead of minting a second one. That includes a revoked/expired
+    certificate — re-issuing for the same scan would silently undo a
+    revocation (a member could mint a fresh valid number after an
+    admin revoked the old one); a new certificate needs a new scan.
+    Raises CertificateError only for a missing scan.
     """
     own = db is None
     db = db or get_db()
     try:
         existing = db.execute(
-            "SELECT * FROM certificates WHERE scan_id=? AND status='valid'"
+            "SELECT * FROM certificates WHERE scan_id=?"
             " ORDER BY id DESC LIMIT 1", (scan_id,)).fetchone()
         if existing:
             return _row_to_dict(existing)
