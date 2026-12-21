@@ -17,6 +17,15 @@ joined with triage columns) and returns a copy with these additions:
   message does not carry (ecosystem, fixed version, CVE) stay
   ``None``, never invented.
 
+- ``risk``: transparent contextual score {score, band, factors[]}
+  from ``scanner/risk.py`` (severity + secret type / CVSS /
+  exploitability fields when present + exposure hints), computed
+  from the masked row; ``None`` only if the risk module is absent.
+- ``evidence``: {snippet, snippet_start_line, end_line, masked,
+  note_ar, note_en} when the scan stored a limited evidence excerpt
+  (masked before storage by ``scanner/evidence.py`` and re-masked
+  here); ``None`` for findings from scans predating retention —
+  absence is reported, never backfilled with invented code.
 - ``severity_folded``: critical/high/medium/low, same mapping as
   certificates.fold_counts (error->critical, warning->high,
   medium->medium, note/info/low->low; anything unknown folds to low,
@@ -42,9 +51,21 @@ joined with triage columns) and returns a copy with these additions:
 No I/O, no DB, no LLM: deterministic and unit-testable.
 """
 import json
+import os
 import re
+import sys
 
-from secret_mask import MASKED_FIELDS, mask_finding
+from secret_mask import MASKED_FIELDS, mask_finding, mask_secrets
+
+# Contextual risk ranking lives with the scanner (single source of
+# truth for the score); import it by path so this module stays pure
+# and DB-free. Absence degrades to risk=None, never a crash.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "scanner"))
+try:
+    from risk import score_finding as _score_risk  # noqa: E402
+except Exception:  # noqa: BLE001
+    _score_risk = None
 
 _SEVERITY_FOLD = {
     "error": "critical", "critical": "critical",
@@ -440,6 +461,28 @@ def _dependency(row: dict):
     return parse_osv_dependency(row.get("message"))
 
 
+def _evidence(row: dict):
+    snippet = row.get("snippet")
+    if not isinstance(snippet, str) or not snippet.strip():
+        return None
+    # Re-mask on display (defense in depth): storage masking is the
+    # primary control, this guarantees no legacy/unmasked value can
+    # reach a report through this path.
+    masked = mask_secrets(snippet)
+    return {
+        "snippet": masked,
+        "snippet_start_line": row.get("snippet_start_line"),
+        "end_line": row.get("end_line") or row.get("line"),
+        "masked": True,
+        "note_ar": ("مقتطف دليل محدود (الأسطر المُعلّمة مع سياق "
+                    "بسيط) قُنّعت فيه قيم الأسرار قبل التخزين؛ "
+                    "لا يُحتفظ بالملف الكامل."),
+        "note_en": ("Limited evidence excerpt (flagged lines plus "
+                    "minimal context) with secret values masked "
+                    "before storage; the full file is not retained."),
+    }
+
+
 def enrich_finding(row: dict) -> dict:
     """Return a copy of ``row`` enriched for the security report."""
     original = dict(row or {})
@@ -447,6 +490,29 @@ def enrich_finding(row: dict) -> dict:
     # so no derived text can reintroduce a full secret value.
     out = mask_finding(original)
     out["severity_folded"] = fold_severity(out.get("severity"))
+    # Snippet is not in MASKED_FIELDS (secret_mask.py is owned
+    # elsewhere); mask it explicitly so the raw stored value never
+    # leaves through the enriched copy either.
+    if isinstance(out.get("snippet"), str):
+        out["snippet"] = mask_secrets(out["snippet"])
+    out["evidence"] = _evidence(out)
+    stored_risk = out.get("risk")
+    if isinstance(stored_risk, dict) and "score" in stored_risk:
+        out["risk"] = stored_risk
+    elif _score_risk is not None:
+        # Older rows carry no stored risk: compute from the masked
+        # row so ordering/explanation are always available.
+        if isinstance(stored_risk, str):
+            try:
+                parsed = json.loads(stored_risk)
+            except ValueError:
+                parsed = None
+            out["risk"] = parsed if isinstance(parsed, dict) \
+                and "score" in parsed else _score_risk(out)
+        else:
+            out["risk"] = _score_risk(out)
+    else:
+        out["risk"] = None
     secret = _secret_block(original, out)
     if secret is not None:
         out["secret"] = secret
