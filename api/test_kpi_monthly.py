@@ -70,6 +70,16 @@ def seeded():
                 "started_at,finished_at,org_id) VALUES"
                 " (?,?,'done',?,?,?,?)",
                 (f"scan{uid}{n}", "t", st, st, fin, org_a))
+        # One of the finished scans was a public trial scan, and the
+        # system trial org exists — it must not count as a signup.
+        db.execute(
+            "INSERT INTO trial_scans (scan_id,ip,repo_url,created_at)"
+            " VALUES (?, 'testclient', 'https://github.com/acme/x',"
+            " '2020-03-10T10:00:00+00:00')", (f"scan{uid}0",))
+        db.execute(
+            "INSERT INTO organizations (id,name,plan,status,created_at)"
+            " VALUES (?,'BraimSec Trial (system)','free','active',"
+            " '2020-03-01T10:00:00+00:00')", (f"kpi{uid}trial",))
         db.commit()
     finally:
         db.close()
@@ -81,9 +91,11 @@ def seeded():
         db.execute("DELETE FROM invoices WHERE org_id IN (?,?)",
                    (org_a, org_b))
         db.execute("DELETE FROM subscriptions WHERE org_id=?", (org_b,))
+        db.execute("DELETE FROM trial_scans WHERE scan_id=?",
+                   (f"scan{uid}0",))
         db.execute("DELETE FROM scans WHERE org_id=?", (org_a,))
-        db.execute("DELETE FROM organizations WHERE id IN (?,?)",
-                   (org_a, org_b))
+        db.execute("DELETE FROM organizations WHERE id IN (?,?,?)",
+                   (org_a, org_b, f"kpi{uid}trial"))
         db.commit()
     finally:
         db.close()
@@ -101,6 +113,18 @@ def test_kpi_math_paid_not_trial(seeded):
         c["retention"]["retained"] / c["retention"]["previous_paid"])
     assert c["scan_duration_seconds"]["median"] == pytest.approx(120)
     assert c["operating_cost"]["per_paid_customer_usd"] is not None
+    # Funnel: visitors -> trial scan started/completed -> signup -> paid.
+    f = c["funnel"]
+    assert f["visitors"] == c["visitors"] >= 4
+    assert f["scan_started"] >= 1 and f["scan_completed"] >= 1
+    assert f["signups"] == c["signups"] == 2  # trial system org excluded
+    assert f["paid"] >= 1  # new paid in month; trialing org excluded
+    assert f["rates"]["visitor_to_scan"] == pytest.approx(
+        f["scan_started"] / f["visitors"])
+    assert f["rates"]["scan_completion"] == pytest.approx(
+        f["scan_completed"] / f["scan_started"])
+    assert f["sufficient_data"] is True
+    assert c["scans_started"] >= 2 and c["scans_completed"] >= 2
     assert d["accuracy"]["available"] is True
     assert 0 <= d["accuracy"]["recall"] <= 1
 
@@ -110,6 +134,11 @@ def test_zero_division_is_none_not_zero_percent():
     c = d["current"]
     if c["visitors"] == 0:
         assert c["signup_rate"] is None
+    # Funnel rates with a zero denominator are None, never invented.
+    assert c["funnel"]["rates"]["scan_completion"] is None
+    if c["visitors"] == 0:
+        assert c["funnel"]["rates"]["visitor_to_scan"] is None
+        assert c["funnel"]["sufficient_data"] is False
     assert c["retention"]["rate"] is None
     assert c["retention"]["sufficient_data"] is False
     assert c["operating_cost"]["per_paid_customer_usd"] is None
@@ -137,3 +166,4 @@ def test_kpi_endpoint_auth():
                       headers=MASTER).status_code == 400
     html = client.get("/analytics").text
     assert "kpi-cards" in html and "#050c1d" in html
+    assert "funnel-cards" in html and "قمع الزوار" in html
