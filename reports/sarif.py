@@ -16,7 +16,7 @@ SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 SARIF_VERSION = "2.1.0"
 
 #: Generator version of this exporter (bumped when the emitted shape changes).
-SARIF_EXPORT_VERSION = "1.1.0"
+SARIF_EXPORT_VERSION = "1.2.0"
 
 #: SARIF `level` values we emit. Unknown engine severities fall back to
 #: "warning" (conservative: visible, never silently dropped to "none").
@@ -63,7 +63,12 @@ def finding_fingerprint(tool, rule_id, file, message):
 
 def _level(severity):
     sev = str(severity or "").lower()
-    return sev if sev in VALID_LEVELS else "warning"
+    if sev in VALID_LEVELS:
+        return sev
+    # BraimSec "medium" (and any unknown band) exports as SARIF
+    # "warning" — visible, never silently dropped to "none"/"note".
+    # The original band is preserved in result properties.
+    return "warning"
 
 
 def _pos(value):
@@ -126,6 +131,19 @@ def build_sarif(findings, scan_id=None, target_name=None, tool_version=None,
 
         message = str(f.get("message") or "")
         file = str(f.get("file") or "")
+        region = {
+            "startLine": _pos(f.get("line")),
+            "startColumn": _pos(f.get("col")),
+        }
+        if f.get("end_line"):
+            region["endLine"] = _pos(f.get("end_line"))
+        if f.get("snippet"):
+            # Limited excerpt, secret-masked before storage
+            # (scanner/evidence.py).
+            region["snippet"] = {"text": str(f["snippet"])}
+        properties = {"braimsec_severity": f.get("severity")}
+        if isinstance(f.get("risk"), dict):
+            properties["braimsec_risk"] = f["risk"]
         results.append({
             "ruleId": key,
             "ruleIndex": rule_index[key],
@@ -134,16 +152,14 @@ def build_sarif(findings, scan_id=None, target_name=None, tool_version=None,
             "locations": [{
                 "physicalLocation": {
                     "artifactLocation": {"uri": file},
-                    "region": {
-                        "startLine": _pos(f.get("line")),
-                        "startColumn": _pos(f.get("col")),
-                    },
+                    "region": region,
                 },
             }],
             "fingerprints": {
                 "braimsec/v1": finding_fingerprint(tool, rule_id, file,
                                                    message),
             },
+            "properties": properties,
         })
 
     run = {
