@@ -36,13 +36,13 @@ def _f(fid, **kw):
 # --- compliance map -------------------------------------------------------
 
 def test_map_versioned_and_conservative():
-    assert REPORT_VERSION == "1.1.0"
+    assert REPORT_VERSION == "1.2.0"
     # dotted check_id (as semgrep emits it) must match
     hit = lookup_compliance(
         "home.hatch.workspace.rules.braimsec.taint.ssrf-requests", "semgrep")
     assert hit["owasp"]["code"] == "A10:2021"
     assert hit["cwe"]["id"] == "CWE-918"
-    assert hit["map_version"] == "2.1.0"
+    assert hit["map_version"] == "2.2.0"
     assert hit["provenance"] == "deterministic"
     # v2.0.0: SOC 2 + ISO 27001 columns populated for mapped rules
     assert hit["soc2"]["code"] == "CC6.1"
@@ -55,7 +55,7 @@ def test_inject_rule_soc2_iso_mapping():
     assert hit["owasp"]["code"] == "A03:2021"
     assert hit["soc2"]["code"] == "CC6.1"
     assert hit["iso"]["code"] == "A.8.28"
-    assert hit["map_version"] == "2.1.0"
+    assert hit["map_version"] == "2.2.0"
 
 
 def test_iac_rule_soc2_iso_mapping():
@@ -67,7 +67,7 @@ def test_iac_rule_soc2_iso_mapping():
     assert hit["cwe"]["id"] == "CWE-732"
     assert hit["soc2"]["code"] == "CC6.1"
     assert hit["iso"]["code"] == "A.8.20"
-    assert hit["map_version"] == "2.1.0"
+    assert hit["map_version"] == "2.2.0"
     hit = lookup_compliance(
         "home.hatch.workspace.rules.braimsec.dockerfile.secrets-in-env",
         "semgrep")
@@ -101,7 +101,7 @@ def test_five_sections_and_ordering():
           _f(3, severity="note")]
     r = build_report(_scan(), fs, generated_at=GEN)
     assert set(r) == {"meta", "executive", "findings", "honesty",
-                      "compliance", "fix_plan"}
+                      "compliance", "verification", "fix_plan"}
     assert [f["finding_id"] for f in r["findings"]] == [2, 1, 3]
     assert r["executive"]["grade"] == "B"  # 1 deterministic error
     assert r["executive"]["deterministic_errors"] == 1
@@ -233,3 +233,54 @@ def test_pdf_empty_scan():
     pdf = render_pdf(r)
     assert pdf.startswith(b"%PDF-")
     assert r["executive"]["grade"] == "A"
+
+
+# --- priority-4 (2026-12-21): verification status + WSTG reference mapping ---
+
+def test_wstg_reference_mapping_and_disclaimer():
+    hit = lookup_compliance("braimsec.inject.js-sqli", "semgrep")
+    assert hit["wstg"]["id"] == "WSTG-INPV-05"
+    # IaC stays WSTG-unmapped: WSTG is a web-app testing guide
+    iac = lookup_compliance("braimsec.dockerfile.explicit-root-user",
+                            "semgrep")
+    assert iac["wstg"] is None
+    r = build_report(_scan(), [_f(1)], generated_at="2026-12-21T00:00:00Z")
+    assert "not" in r["compliance"]["reference_disclaimer"]
+    assert "certification" in r["compliance"]["reference_disclaimer"]
+    assert any("human verification" in lim
+               for lim in r["honesty"]["limitations"])
+
+
+def test_verification_status_from_rescan_diff():
+    cur = [{"id": 1, "tool": "semgrep",
+            "rule_id": "braimsec.inject.js-sqli", "severity": "error",
+            "message": "sqli", "file": "a.js", "line": 9, "col": 1},
+           {"id": 2, "tool": "semgrep",
+            "rule_id": "braimsec.inject.js-xss-response",
+            "severity": "error", "message": "xss", "file": "b.js",
+            "line": 3, "col": 1}]
+    prev = [dict(cur[0], id=10, line=4),  # moved line -> persisting
+            {"id": 11, "tool": "gitleaks", "rule_id": "generic-api-key",
+             "severity": "error", "message": "secret", "file": "c.py",
+             "line": 2}]
+    r = build_report(_scan(), cur, prev={"scan_id": 1, "counts": {}},
+                     prev_findings=prev,
+                     generated_at="2026-12-21T00:00:00Z")
+    assert r["verification"]["counts"] == {
+        "new": 1, "persisting": 1, "fixed": 1, "not_verified": 0}
+    by_id = {f["finding_id"]: f["verification_status"]
+             for f in r["findings"]}
+    assert by_id == {1: "persisting", 2: "new"}
+    assert r["verification"]["fixed"][0]["file"] == "c.py"
+    assert r["compliance"]["by_wstg"] == {"WSTG-INPV-05": 1,
+                                          "WSTG-INPV-01": 1}
+    assert r["executive"]["affected_files"] == 2
+    assert r["findings"][0]["evidence"]["rule_id"]
+
+
+def test_no_baseline_is_not_verified_never_fixed():
+    r = build_report(_scan(), [_f(1)], generated_at="2026-12-21T00:00:00Z")
+    assert r["verification"]["status"] == "not_verified"
+    assert all(f["verification_status"] == "not_verified"
+               for f in r["findings"])
+    assert r["verification"]["counts"]["fixed"] == 0
