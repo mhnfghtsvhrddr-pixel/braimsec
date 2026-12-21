@@ -16,8 +16,10 @@ Corpus groups (the `language` field): python / javascript / typescript
 code samples, "secrets" (fake-format credentials vs placeholder traps,
 detected by gitleaks), "sca" (one pinned dependency manifest per
 sample under corpus/sca/<name>/, detected via OSV), and IaC samples
-(dockerfile / terraform / yaml GitHub Actions, under corpus/docker/,
-corpus/tf/, corpus/gha/). Sample paths in ground-truth.json are
+(dockerfile / terraform / yaml GitHub Actions / kubernetes, under
+corpus/docker/, corpus/tf/, corpus/gha/, corpus/k8s/). Kubernetes
+samples are vuln/hardened Deployment pairs (privileged, hostNetwork,
+run-as-root, plaintext env secret, :latest tag, missing limits). Sample paths in ground-truth.json are
 relative to corpus/; findings are normalized to corpus-relative paths
 before scoring, so same-named files in different subdirectories
 (e.g. several requirements.txt) never collide.
