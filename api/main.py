@@ -81,6 +81,39 @@ def require_org_scope(request: Request):
             403, "Project-scoped keys cannot access org-level resources")
 
 
+def require_plan_feature(request: Request, feature: str, label: str):
+    """Enforce a catalog feature gate (billing.SEED_PLANS ``features``).
+
+    The owner org (master key / dashboard session) is never gated: it is
+    the operator's own org, and its legacy 'team' plan predates some
+    catalog features. Everyone else is judged by ``effective_plan`` —
+    so a 7-day Pro trial gets exactly Pro's features, and an expired
+    subscription falls back to Free's. Raises 402 with a clear upgrade
+    message, matching the quota-exceeded responses.
+    """
+    org_id = getattr(request.state, "org_id", None)
+    if org_id == OWNER_ORG_ID:
+        return
+    plan = effective_plan(org_id)
+    if feature not in (plan.get("features") or []):
+        raise HTTPException(
+            402,
+            f"{label} is not included in your current plan "
+            f"({plan.get('name') or plan.get('plan_id')}). "
+            "Upgrade your plan to use it.")
+
+
+def require_webhooks_feature(request: Request, webhook_url):
+    """Gate configuring an outgoing alert webhook (catalog: Pro+).
+
+    Only a non-empty URL is gated: clearing a webhook, or creating a
+    schedule/repo/monitor without one (email/Telegram alerts), stays
+    available on every plan.
+    """
+    if webhook_url and str(webhook_url).strip():
+        require_plan_feature(request, "webhooks", "Webhook alerts")
+
+
 def _scan_scope(request: Request, alias: str = "s"):
     """SQL predicate + params restricting scans to the caller's visibility.
 
@@ -446,6 +479,69 @@ app.add_middleware(
     allow_credentials=False,
 )
 
+# Dashboard is a single inline-script/style page, so script/style need
+# 'unsafe-inline'; everything else is locked to self. frame-ancestors
+# 'none' + X-Frame-Options DENY stop clickjacking of the dashboard
+# (the public badge is an <img>, unaffected by framing rules).
+_CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+        "font-src 'self' data:; connect-src 'self'; "
+        "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; "
+        "object-src 'none'")
+# Public, cacheable-by-design API reads (no per-org data).
+_PUBLIC_CACHEABLE = ("/api/plans", "/api/health", "/api/openapi.json")
+
+
+def _security_headers(request: Request) -> dict:
+    headers = {
+        "Content-Security-Policy": _CSP,
+        "X-Frame-Options": "DENY",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Permissions-Policy": ("camera=(), microphone=(), "
+                               "geolocation=()"),
+        "Cross-Origin-Opener-Policy": "same-origin",
+    }
+    # HSTS only on real HTTPS (Caddy terminates TLS and forwards the
+    # proto): sending it on the plain-HTTP smoke stage would pin
+    # browsers to https for an IP that has no certificate yet.
+    proto = (request.headers.get("x-forwarded-proto")
+             or request.url.scheme or "").split(",")[0].strip().lower()
+    if proto == "https":
+        headers["Strict-Transport-Security"] = (
+            "max-age=31536000; includeSubDomains")
+    path = request.url.path
+    if (path.startswith("/api/") and path not in _PUBLIC_CACHEABLE
+            and not path.endswith("/badge.svg")
+            and not path.startswith("/api/status/")
+            and not path.startswith("/api/verify/")):
+        # Authenticated API data must not sit in shared/browser caches.
+        # (report.pdf's ETag revalidation still works: no-store only
+        # forbids storage, the handler's 304 path is unaffected.)
+        headers["Cache-Control"] = "no-store"
+    return headers
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    for name, value in _security_headers(request).items():
+        response.headers.setdefault(name, value)
+    return response
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    # Log (=> throttled owner alert via error_alerts) and answer with a
+    # generic JSON 500: internals never leak to the caller. Headers are
+    # set explicitly because ServerErrorMiddleware bypasses the user
+    # middleware stack above.
+    log.exception("unhandled error on %s %s",
+                  request.method, request.url.path)
+    return JSONResponse({"detail": "Internal server error"},
+                        status_code=500,
+                        headers=_security_headers(request))
+
 
 def _safe_extract(z: zipfile.ZipFile, dest: str):
     """Extract a zip archive with Zip Slip + decompression-bomb guards."""
@@ -570,6 +666,11 @@ def startup():
     finally:
         _db.close()
     _recover_orphaned_scans()
+    # Log-based critical-error alerts to the owner channels (throttled;
+    # api/error_alerts.py). Installed at startup, not import, so tests
+    # that merely import main never alert.
+    from error_alerts import install_error_alert_handler  # noqa: E402
+    install_error_alert_handler()
 
 
 def _new_scan(org_id: str, target_name: str, target_dir: str,
@@ -686,6 +787,7 @@ async def create_scan(
     project-scoped key is always filed under its own project.
     """
     require_role(request, "member")  # scans consume quota: not for viewers
+    require_webhooks_feature(request, webhook_url)
     org_id = request.state.org_id
     # Resolve the scan's project: scoped keys are pinned to their own
     # project; org-wide keys may name one (must belong to the org).
@@ -811,14 +913,24 @@ def _public_scan(row) -> dict:
 
 
 @app.get("/api/scans")
-def list_scans(request: Request):
+def list_scans(request: Request, response: Response,
+               limit: int = 200, offset: int = 0):
     # Org-scoped: a customer only ever sees their own scans.
+    # Paginated (newest first): default page 200, max 500; the full
+    # count rides in X-Total-Count so clients can page honestly.
+    if not (1 <= limit <= 500) or offset < 0:
+        raise HTTPException(400, "limit: 1..500, offset: >= 0")
     db = get_db()
     pred, params = _scan_scope(request, "")
+    total = db.execute(
+        f"SELECT COUNT(*) c FROM scans WHERE {pred}",
+        params).fetchone()["c"]
     rows = db.execute(
-        f"SELECT * FROM scans WHERE {pred} ORDER BY created_at DESC",
-        params).fetchall()
+        f"SELECT * FROM scans WHERE {pred} ORDER BY created_at DESC"
+        " LIMIT ? OFFSET ?",
+        (*params, limit, offset)).fetchall()
     db.close()
+    response.headers["X-Total-Count"] = str(total)
     return [_public_scan(r) for r in rows]
 
 
@@ -855,7 +967,9 @@ def scan_results(request: Request, scan_id: str, severity: str | None = None,
         db.close()
         raise HTTPException(404, "Scan not found")
     q = ("SELECT f.id, f.tool, f.rule_id, f.severity, f.message, f.file,"
-         " f.line, f.col, f.ai_verdict, f.ai_confidence, f.ai_explanation,"
+         " f.line, f.col, f.end_line, f.snippet, f.snippet_start_line,"
+         " f.risk, f.cvss_vector, f.cvss_score, f.fixed_version,"
+         " f.ai_verdict, f.ai_confidence, f.ai_explanation,"
          " f.ai_fix, (f.fix_generated_at IS NOT NULL) AS has_fix, "
          "COALESCE(t.status,'open') AS triage_status,"
          " t.assigned_to AS triage_assignee, t.note AS triage_note "
@@ -876,7 +990,16 @@ def scan_results(request: Request, scan_id: str, severity: str | None = None,
         params.append(assigned_to)
     rows = db.execute(q, params).fetchall()
     db.close()
-    return [dict(r) for r in rows]
+    out = []
+    for r in rows:
+        d = dict(r)
+        if isinstance(d.get("risk"), str):
+            try:
+                d["risk"] = json.loads(d["risk"])
+            except ValueError:
+                d["risk"] = None
+        out.append(d)
+    return out
 
 
 CSV_COLUMNS = ("id", "tool", "rule_id", "severity", "file", "line", "col",
@@ -1405,7 +1528,9 @@ def security_findings(request: Request, scan_id: str | None = None,
         marks = ",".join("?" * len(scan_ids))
         rows = [dict(r) for r in db.execute(
             "SELECT f.id, f.scan_id, f.tool, f.rule_id, f.severity,"
-            " f.message, f.file, f.line, f.col, f.ai_verdict,"
+            " f.message, f.file, f.line, f.col, f.end_line, f.snippet,"
+            " f.snippet_start_line, f.risk, f.cvss_vector, f.cvss_score,"
+            " f.fixed_version, f.ai_verdict,"
             " f.ai_confidence, f.ai_explanation, f.ai_fix, f.fix_diff,"
             " f.fix_explanation, f.fix_confidence, f.fix_caveats,"
             " f.fix_checks, f.fix_generated_at,"
@@ -1713,6 +1838,7 @@ def get_audit_log(request: Request, limit: int = 50, offset: int = 0,
     rejected: the trail covers the whole org.
     """
     require_org_scope(request)
+    require_plan_feature(request, "audit-log", "Audit log")
     return read_events(request.state.org_id, limit=limit, offset=offset,
                        action=action)
 
@@ -1730,6 +1856,7 @@ def export_audit_log_csv(request: Request, action: str | None = None):
     ``braimsec-audit-<org_id>.csv``.
     """
     require_org_scope(request)
+    require_plan_feature(request, "audit-log", "Audit log")
     events = read_events(request.state.org_id, limit=5000, action=action)
     cols = ("id", "created_at", "actor", "action", "detail")
     buf = io.StringIO()
@@ -1763,6 +1890,7 @@ async def archive_audit_log(request: Request):
     """
     require_org_scope(request)
     require_role(request, "owner")
+    require_plan_feature(request, "audit-log", "Audit log")
     try:
         body = await request.json()
     except Exception:  # noqa: BLE001 - malformed JSON
@@ -1789,6 +1917,7 @@ def list_audit_archives(request: Request):
     """List the org's audit archive manifests (admin and above)."""
     require_org_scope(request)
     require_role(request, "admin")
+    require_plan_feature(request, "audit-log", "Audit log")
     return list_archives(request.state.org_id)
 
 
@@ -1798,6 +1927,7 @@ def verify_audit_archive(request: Request, archive_id: str):
     """Re-hash an archive file against its manifest (admin and above)."""
     require_org_scope(request)
     require_role(request, "admin")
+    require_plan_feature(request, "audit-log", "Audit log")
     try:
         return verify_archive(request.state.org_id, archive_id)
     except KeyError:
@@ -1960,6 +2090,17 @@ async def create_project_endpoint(request: Request):
     """
     require_role(request, "admin")
     require_org_scope(request)
+    if request.state.org_id != OWNER_ORG_ID:
+        plan = effective_plan(request.state.org_id)
+        max_projects = plan.get("max_projects")
+        if max_projects is not None and max_projects >= 0:
+            current = len(list_projects(request.state.org_id))
+            if current >= max_projects:
+                raise HTTPException(
+                    402,
+                    f"Project limit reached ({current}/{max_projects} "
+                    f"on the {plan.get('name') or plan.get('plan_id')} "
+                    "plan). Upgrade your plan to create more projects.")
     try:
         body = await request.json()
     except Exception:  # noqa: BLE001 - malformed JSON
@@ -2108,6 +2249,7 @@ async def create_schedule(request: Request):
     except Exception:  # noqa: BLE001 - malformed JSON
         body = {}
     spec = _validate_schedule_body(body)
+    require_webhooks_feature(request, spec.get("webhook_url"))
     # Fail fast on a bad target: reuse the scan sandbox guard.
     _resolve_scan_target(spec["target_path"])
     sid = uuid.uuid4().hex[:12]
@@ -2177,6 +2319,8 @@ async def update_schedule(request: Request, schedule_id: str):
         raise HTTPException(404, "Schedule not found")
     sched = dict(row)
     spec = _validate_schedule_body(body, partial=True)
+    if spec.get("webhook_url"):
+        require_webhooks_feature(request, spec["webhook_url"])
     if "target_path" in spec:
         _resolve_scan_target(spec["target_path"])
     merged = {**sched, **spec}
@@ -2379,6 +2523,7 @@ async def create_vcs_repo(request: Request):
     except Exception:  # noqa: BLE001 - malformed JSON
         body = {}
     spec = _validate_vcs_body(body)
+    require_webhooks_feature(request, spec.get("webhook_url"))
     project_id = _resolve_vcs_project(request, body)
     full_name = (body.get("full_name") or "").strip()[:200]
     if not full_name:
@@ -2503,6 +2648,7 @@ async def update_vcs_repo(request: Request, repo_id: str):
     if "webhook_url" in body:
         url = (body["webhook_url"] or "").strip()
         if url:
+            require_webhooks_feature(request, url)
             try:
                 url = validate_webhook_url(url)
             except ValueError as e:
@@ -2945,6 +3091,7 @@ async def add_cert_domain(request: Request):
     require_role(request, "member")
     from cert_monitor import add_domain, check_domain  # noqa: E402
     body = await request.json()
+    require_webhooks_feature(request, body.get("webhook_url"))
     db = get_db()
     try:
         try:
@@ -2978,6 +3125,7 @@ async def update_cert_domain(request: Request, domain_id: int):
     """Update warn_days / webhook_url / enabled (member+)."""
     require_role(request, "member")
     body = await request.json()
+    require_webhooks_feature(request, body.get("webhook_url"))
     db = get_db()
     try:
         row = db.execute("SELECT * FROM cert_domains WHERE id=? AND org_id=?",
@@ -3089,6 +3237,7 @@ async def add_uptime_target(request: Request):
     require_role(request, "member")
     from uptime_monitor import add_target, check_target  # noqa: E402
     body = await request.json()
+    require_webhooks_feature(request, body.get("webhook_url"))
     db = get_db()
     try:
         try:
@@ -3131,6 +3280,7 @@ async def update_uptime_target(request: Request, target_id: int):
     require_role(request, "member")
     from uptime_monitor import validate_latency_warn_ms  # noqa: E402
     body = await request.json()
+    require_webhooks_feature(request, body.get("webhook_url"))
     db = get_db()
     try:
         row = db.execute("SELECT * FROM uptime_targets WHERE id=? AND org_id=?",
@@ -4079,6 +4229,7 @@ async def add_slack_webhook(request: Request):
     The URL is Fernet-encrypted at rest and never returned by the API.
     """
     import hashlib  # noqa: E402
+    require_plan_feature(request, "webhooks", "Webhook alerts")
     from slack_alerts import (get_org_webhooks, validate_webhook_url,  # noqa: E402
                               _encrypt)
     require_role(request, "member")
@@ -4158,6 +4309,7 @@ async def add_teams_webhook(request: Request):
     The URL is Fernet-encrypted at rest and never returned by the API.
     """
     import hashlib  # noqa: E402
+    require_plan_feature(request, "webhooks", "Webhook alerts")
     from teams_alerts import (get_org_webhooks, validate_webhook_url,  # noqa: E402
                               _encrypt)
     require_role(request, "member")
@@ -4249,6 +4401,7 @@ def rotate_webhook_signing(request: Request):
     is ever exposed. Store it where the webhook receiver can read it;
     the previous secret stops working immediately.
     """
+    require_plan_feature(request, "webhooks", "Webhook alerts")
     from webhook_signing import rotate_org_signing_secret  # noqa: E402
     require_role(request, "member")
     require_org_scope(request)
@@ -4419,7 +4572,7 @@ def patch_verify_endpoint(request: Request, finding_id: int):
         {"id": finding_id, "tool": finding.get("tool"),
          "rule_id": finding.get("rule_id"), "file": finding.get("file"),
          "line": finding.get("line")},
-        target_dir, diff)
+        target_dir, diff, run_tests=True)
     try:
         checks = json.loads(finding.get("fix_checks") or "{}")
     except Exception:  # noqa: BLE001 - corrupted cache entry: treat as empty
@@ -5318,6 +5471,7 @@ def scan_report_pdf(request: Request, scan_id: str):
     import hashlib as _hashlib
     from datetime import datetime, timezone
 
+    require_plan_feature(request, "pdf-reports", "PDF reports")
     db = get_db()
     pred, params = _scan_scope(request, "")
     scan = db.execute(f"SELECT * FROM scans WHERE id=? AND {pred}",
@@ -5415,6 +5569,7 @@ async def executive_report_pdf(request: Request):
         body = {}
     if not isinstance(body, dict):
         body = {}
+    require_plan_feature(request, "pdf-reports", "PDF reports")
     project_id = body.get("project_id")
     try:
         days = int(body.get("days", 90))
@@ -5588,6 +5743,7 @@ async def create_report_schedule(request: Request):
                                    new_report_schedule_id)
     require_role(request, "member")
     require_org_scope(request)
+    require_plan_feature(request, "pdf-reports", "PDF reports")
     try:
         body = await request.json()
     except Exception:  # noqa: BLE001 - malformed JSON
@@ -5665,6 +5821,9 @@ async def update_report_schedule(request: Request, schedule_id: str):
         raise HTTPException(404, "Report schedule not found")
     sched = dict(row)
     spec = _validate_report_schedule_body(body, partial=True)
+    if spec.get("enabled", sched.get("enabled")):
+        # Editing/pausing stays free; an enabled schedule delivers PDFs.
+        require_plan_feature(request, "pdf-reports", "PDF reports")
     if "project_id" in spec:
         spec["project_id"] = _check_report_project(
             db, request.state.org_id, spec["project_id"], None)
@@ -5739,6 +5898,7 @@ def run_report_schedule_endpoint(request: Request, schedule_id: str):
     from scheduled_reports import run_report_schedule_now  # noqa: E402
     require_role(request, "member")
     require_org_scope(request)
+    require_plan_feature(request, "pdf-reports", "PDF reports")
     db = get_db()
     row = db.execute("SELECT project_id, enabled FROM report_schedules"
                      " WHERE id=? AND org_id=?",
@@ -6094,22 +6254,18 @@ def _alert_owner_new_lead(email: str, scan_id: str | None,
     Telegram chats, managed with the owner key) so Mahmoud controls the
     recipients. Never raises.
     """
-    from email_alerts import get_org_emails, send_email, smtp_configured  # noqa: E402
-    from telegram_alerts import (get_org_chats, send_telegram,  # noqa: E402
-                                 telegram_configured)
+    # Shared owner-channel sender: enabled alert emails only (the
+    # dashboard toggle is the opt-out), HTML-escaped body, Telegram
+    # chats — identical semantics to the critical-error alerts.
+    from error_alerts import send_owner_channels  # noqa: E402
     detail = email
     if repo_url:
         detail += f" — {repo_url}"
     text = (f"New trial lead: {detail}\n"
             f"Report email sent to the lead automatically.")
-    subj = "New BraimSec trial lead"
     try:
-        if smtp_configured():
-            for row in get_org_emails(OWNER_ORG_ID):
-                send_email(row["email"], subj, text, f"<p>{text}</p>")
-        if telegram_configured():
-            for row in get_org_chats(OWNER_ORG_ID):
-                send_telegram(row["chat_id"], f"\U0001f3af {text}")
+        send_owner_channels("New BraimSec trial lead", text,
+                            telegram_prefix="\U0001f3af ")
     except Exception:  # noqa: BLE001 - owner alert must never raise
         log.exception("trial lead owner alert failed")
 
