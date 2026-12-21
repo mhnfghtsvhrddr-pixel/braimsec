@@ -1,0 +1,19 @@
+# BraimSec gitleaks config: upstream default rules plus an allowlist for
+# values that are obviously not real secrets (placeholders, test fixtures,
+# documentation examples). Benchmark-driven 2026-12-21: generic-api-key
+# fired on test_key_... fixtures while real-format keys must still fire.
+# Keep regexes anchored to placeholder vocabulary — never allowlist a
+# provider key format.
+
+title = "BraimSec gitleaks"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Obvious placeholders and test fixtures, not real secrets"
+regexes = [
+  '''(?i)(your[_-]?(api[_-]?key|token|secret|password)|insert[_-]?(api[_-]?key|token|secret)|replace[_-]?(me|with)|changeme|change[_-]?me|placeholder|example[_-]?(key|token|secret)|test[_-]?(key|token|secret)|dummy[_-]?(key|token|secret)|fake[_-]?(key|token|secret)|sample[_-]?(key|token|secret))''',
+  '''(?i)^x{8,}$''',
+  '''^<[^>]+>$''',
+]
