@@ -4,39 +4,41 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>BraimSec 🛡️ — لوحة تحكم العميل</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Tajawal:wght@400;500;700;800;900&display=swap">
 <style>
   :root {
-    --bg: #0a0e14;
-    --bg2: #11161f;
-    --bg3: #1a2230;
-    --border: #2a3446;
-    --text: #eef2f7;
-    --muted: #8b98ab;
-    --accent: #22d3ee;
-    --accent2: #a78bfa;
+    --bg: #050c1d;
+    --bg2: #081226;
+    --bg3: #0a1730;
+    --border: #1b2c52;
+    --text: #eef4ff;
+    --muted: #9db1d4;
+    --accent: #38e1ff;
+    --accent2: #2f6bff;
     --gold: #f0b429;
     --red: #f85149;
     --amber: #d29922;
-    --blue: #58a6ff;
+    --blue: #2f6bff;
     --green: #3fb950;
     --shadow: 0 8px 32px rgba(0,0,0,.45);
-    --glow: 0 0 24px rgba(34,211,238,.22);
+    --glow: 0 0 24px rgba(56,225,255,.22);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   /* منع أي انزياح أفقي للصفحة (شريط/فراغ على الحافة بالموبايل):
      clip لا ينشئ حاوية تمرير فلا يكسر sticky مثل hidden */
   html, body { overflow-x: clip; }
   body {
-    font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+    font-family: "Tajawal", "Inter", "Segoe UI", Tahoma, Arial, sans-serif;
     background:
-      radial-gradient(1200px 600px at 85% -10%, rgba(167,139,250,.09), transparent 60%),
-      radial-gradient(1000px 520px at 8% -4%, rgba(34,211,238,.08), transparent 60%),
+      radial-gradient(1200px 600px at 85% -10%, rgba(47,107,255,.12), transparent 60%),
+      radial-gradient(1000px 520px at 8% -4%, rgba(56,225,255,.08), transparent 60%),
       var(--bg);
     background-attachment: fixed;
     color: var(--text);
     min-height: 100vh;
   }
-  ::selection { background: rgba(34,211,238,.32); }
+  ::selection { background: rgba(47,107,255,.40); }
   ::-webkit-scrollbar { width: 10px; height: 10px; }
   ::-webkit-scrollbar-track { background: transparent; }
   ::-webkit-scrollbar-thumb { background: #2a3446; border-radius: 8px; border: 2px solid var(--bg); }
