@@ -1,0 +1,3 @@
+# VULN: requests 2.19.1 has known CVEs (e.g. CVE-2018-18074,
+# CVE-2023-32681). Exact pin, so SCA can resolve and flag it.
+requests==2.19.1
