@@ -90,7 +90,7 @@ def test_team_invite_flow_and_role_enforcement():
                        json={"email": "x@example.com",
                              "role": "viewer"}).status_code == 403
     assert client.post("/api/scans", headers=viewer,
-                       data={"target_path": "/tmp"}).status_code == 403
+                       data={"permission_confirmed": "true", "target_path": "/tmp"}).status_code == 403
 
     # Member cannot manage billing (owner-only) or invite admins.
     assert client.post("/api/subscription/cancel",
