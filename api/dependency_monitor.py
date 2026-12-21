@@ -7,11 +7,15 @@ only — never source code), and :func:`check_all_due` periodically
 re-queries OSV for those pins so a vulnerability disclosed *after* the
 scan, with zero code change, still surfaces as an alert.
 
-Alerts live in ``dependency_alerts`` and are meant for the dashboard
-(:func:`list_monitoring` / :func:`acknowledge_alert`). No email or other
-channel fan-out happens here; ``notifications.scan_id`` is NOT NULL and a
-dependency alert is not tied to a fresh scan, so that table is the wrong
-home for these.
+Alerts live in ``dependency_alerts`` for the dashboard
+(:func:`list_monitoring` / :func:`acknowledge_alert`) and are also
+fanned out to the org's configured alert channels (email via the
+existing Brevo/SMTP setup, Telegram, Slack, Teams) by
+:func:`dispatch_alert_notifications`: one grouped message per org per
+sweep, only for alerts never notified before (``notified_at``), so a
+re-check can never re-spam the same vulnerability. Deliveries are
+recorded in ``notifications`` with ``scan_id='dependency:<snapshot>'``
+(NOT NULL there; same convention as cert/uptime monitors).
 
 Identity / de-duplication rules:
 
@@ -143,7 +147,8 @@ CREATE TABLE IF NOT EXISTS dependency_alerts (
     fixed_version TEXT,
     first_seen_at TEXT NOT NULL,
     last_seen_at TEXT NOT NULL,
-    acknowledged_at TEXT
+    acknowledged_at TEXT,
+    notified_at TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_dep_alerts_identity
     ON dependency_alerts(org_id, COALESCE(project_id, ''), target_name,
@@ -158,6 +163,12 @@ CREATE INDEX IF NOT EXISTS idx_dep_alerts_snapshot
 def ensure_tables(db) -> None:
     """Create the dependency-monitor tables if missing (idempotent)."""
     db.executescript(SCHEMA)
+    # Migration for DBs created before channel fan-out existed.
+    cols = {r[1] for r in db.execute(
+        "PRAGMA table_info(dependency_alerts)")}
+    if "notified_at" not in cols:
+        db.execute("ALTER TABLE dependency_alerts"
+                   " ADD COLUMN notified_at TEXT")
     db.commit()
 
 
@@ -716,6 +727,156 @@ def acknowledge_alert(org_id, alert_id, *, db=None, now_iso=None):
             "SELECT * FROM dependency_alerts WHERE id=? AND org_id=?",
             (alert_id, org_id)).fetchone()
         return dict(row) if row else None
+    finally:
+        if owned:
+            db.close()
+
+
+# ---------------------------------------------------------------------------
+# Channel fan-out (email/Telegram/Slack/Teams via alert_fanout)
+# ---------------------------------------------------------------------------
+
+_SEV_RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3,
+             "unknown": 4}
+_SEV_AR = {"critical": "حرجة", "high": "عالية", "medium": "متوسطة",
+           "low": "منخفضة", "unknown": "غير معروفة"}
+_MAX_LISTED = 10
+
+
+def _texts(payload: dict) -> dict:
+    """Human texts for a dependency.vuln payload (also used by resend)."""
+    import html as _html
+    alerts = payload.get("alerts") or []
+    n = payload.get("count") or len(alerts)
+    sev = _SEV_AR.get(payload.get("severity") or "unknown", "غير معروفة")
+    lines = []
+    for a in alerts[:_MAX_LISTED]:
+        fix = (f" — الإصلاح في {a['fixed_version']}"
+               if a.get("fixed_version") else "")
+        lines.append(
+            f"• [{a.get('severity')}] {a.get('name')} {a.get('version')}"
+            f" ({a.get('ecosystem')}) — {a.get('vuln_id')} "
+            f"في «{a.get('target_name')}»{fix}")
+    more = f"\n…و{n - _MAX_LISTED} أخرى" if n > _MAX_LISTED else ""
+    body = "\n".join(lines) + more
+    html_rows = "".join(
+        f"<li>[{_html.escape(str(a.get('severity')))}] "
+        f"<b>{_html.escape(str(a.get('name')))} "
+        f"{_html.escape(str(a.get('version')))}</b> "
+        f"({_html.escape(str(a.get('ecosystem')))}) — "
+        f"{_html.escape(str(a.get('vuln_id')))} في "
+        f"«{_html.escape(str(a.get('target_name')))}»"
+        + (f" — الإصلاح في {_html.escape(str(a['fixed_version']))}"
+           if a.get("fixed_version") else "")
+        + "</li>"
+        for a in alerts[:_MAX_LISTED])
+    return {
+        "telegram": (f"🧩 BraimSec: {n} ثغرة تبعيات جديدة ({sev})\n"
+                     f"{body}"),
+        "slack": (f":jigsaw: *BraimSec: {n} ثغرة تبعيات جديدة "
+                  f"({sev})*\n{body}"),
+        "email_subject": (f"🧩 BraimSec: {n} ثغرة تبعيات جديدة "
+                          f"({sev})"),
+        "email_text": (f"BraimSec: ظهرت {n} ثغرة جديدة في تبعيات "
+                       f"مشاريعك (أعلى خطورة: {sev})\n\n{body}\n\n"
+                       "راجع لوحة التحكم للتفاصيل والإقرار."),
+        "email_html": ('<html dir="rtl" lang="ar"><body '
+                       'style="font-family:sans-serif">'
+                       "<h2>🧩 BraimSec: ثغرات تبعيات جديدة</h2>"
+                       f"<p>{n} ثغرة جديدة (أعلى خطورة: {sev})</p>"
+                       f"<ul>{html_rows}</ul>"
+                       "<p>راجع لوحة التحكم للتفاصيل والإقرار.</p>"
+                       "</body></html>"),
+        "teams_title": f"🧩 BraimSec: {n} ثغرة تبعيات جديدة ({sev})",
+        "teams_facts": [("العدد", str(n)), ("أعلى خطورة", sev)] + [
+            (f"{a.get('name')} {a.get('version')}",
+             str(a.get("vuln_id"))) for a in alerts[:5]],
+    }
+
+
+try:
+    from alert_fanout import register_text_builder as _register
+    _register("dependency.vuln", _texts)
+except Exception:  # noqa: BLE001 - registration must not break import
+    log.exception("dependency text builder registration failed")
+
+
+def dispatch_alert_notifications(db=None, *, now_iso=None) -> dict:
+    """Fan out never-notified dependency alerts, grouped per org.
+
+    Dedupe/no-spam contract:
+    - only alerts with ``notified_at IS NULL`` and not acknowledged;
+    - one grouped message per org per call (not one per vuln);
+    - ``notified_at`` is stamped only when at least one channel
+      delivery was attempted — an org with no channel configured yet
+      keeps its alerts pending, so adding an email/Telegram channel
+      later delivers one grouped digest instead of losing them;
+    - failed deliveries are recorded in ``notifications`` (resendable)
+      and still count as notified: retrying the whole digest daily
+      because one channel is down would spam the working channels.
+
+    Opt-outs are the channels themselves: disabled alert emails are
+    skipped by the fan-out, and no configured channel = no message.
+    Never raises. Returns {orgs, alerts, notified, pending_no_channel}.
+    """
+    now = now_iso or _now_iso()
+    db, owned = _open_db(db)
+    out = {"orgs": 0, "alerts": 0, "notified": 0,
+           "pending_no_channel": 0}
+    try:
+        ensure_tables(db)
+        rows = [dict(r) for r in db.execute(
+            "SELECT * FROM dependency_alerts"
+            " WHERE notified_at IS NULL AND acknowledged_at IS NULL"
+            " ORDER BY org_id, first_seen_at, id")]
+        by_org: dict[str, list[dict]] = {}
+        for row in rows:
+            by_org.setdefault(row["org_id"], []).append(row)
+        for org_id, alerts in by_org.items():
+            out["orgs"] += 1
+            out["alerts"] += len(alerts)
+            alerts.sort(key=lambda a: (
+                _SEV_RANK.get(a.get("severity") or "unknown", 4),
+                a.get("first_seen_at") or ""))
+            severity = alerts[0].get("severity") or "unknown"
+            payload = {
+                "event": "dependency.vuln",
+                "count": len(alerts),
+                "severity": severity,
+                "alerts": [{
+                    "id": a["id"], "target_name": a["target_name"],
+                    "ecosystem": a["ecosystem"], "name": a["name"],
+                    "version": a["version"], "vuln_id": a["vuln_id"],
+                    "severity": a["severity"],
+                    "fixed_version": a.get("fixed_version"),
+                } for a in alerts],
+            }
+            snapshot_id = alerts[0].get("snapshot_id")
+            try:
+                from alert_fanout import fan_out  # noqa: E402
+                attempted = fan_out(
+                    db, org_id, event="dependency.vuln",
+                    scan_id=f"dependency:{snapshot_id or org_id}",
+                    severity=severity, count=len(alerts),
+                    webhook_url="", payload=payload)
+            except Exception:  # noqa: BLE001 - sweep must survive
+                log.exception("dependency alert fan-out failed for %s",
+                              org_id)
+                continue
+            if attempted:
+                marks = ",".join("?" * len(alerts))
+                db.execute(
+                    f"UPDATE dependency_alerts SET notified_at=?"
+                    f" WHERE id IN ({marks})",
+                    [now] + [a["id"] for a in alerts])
+                db.commit()
+                out["notified"] += len(alerts)
+            else:
+                out["pending_no_channel"] += len(alerts)
+        return out
+    except Exception:  # noqa: BLE001 - never break the beat task
+        log.exception("dependency alert dispatch crashed")
+        return out
     finally:
         if owned:
             db.close()
