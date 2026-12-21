@@ -29,8 +29,8 @@ from pdf import (  # noqa: E402
     ReportError,
 )
 
-_SEV_COLORS = {"حرجة": (180, 0, 0), "متوسطة": (200, 140, 0),
-               "منخفضة": (60, 120, 200)}
+_SEV_COLORS = {"حرجة": (180, 0, 0), "عالية": (220, 90, 0),
+               "متوسطة": (200, 140, 0), "منخفضة": (60, 120, 200)}
 
 
 def _table(pdf, headers, rows, widths):
@@ -128,7 +128,8 @@ def render_executive_pdf(report):
     pdf.ln(6)
     _kv(pdf, [
         ("الثغرات الحرجة", posture["critical"]),
-        ("الثغرات المتوسطة", posture["high"]),
+        ("الثغرات العالية", posture["high"]),
+        ("الثغرات المتوسطة", posture.get("medium", 0)),
         ("إجمالي النتائج (أحدث فحص)", posture["total"]),
         ("إصدار التقرير", f"executive v{version}"),
     ])
