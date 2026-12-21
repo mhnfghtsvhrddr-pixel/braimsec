@@ -40,7 +40,7 @@ import sca  # noqa: E402
 
 GIT_TIMEOUT = 60
 
-_SEVERITY_RANK = {"note": 0, "warning": 1, "error": 2}
+_SEVERITY_RANK = {"note": 0, "medium": 1, "warning": 2, "error": 3}
 
 
 # ---------------------------------------------------------------------------
@@ -127,16 +127,26 @@ def _pin_finding(package, vulns):
         msg += f" Fixed in: {', '.join(fixes[:3])}."
     else:
         msg += " Fix: upgrade to a patched release."
-    return {
+    finding = {
         "tool": "osv",
         "rule_id": ordered[0].get("id", "unknown"),
         "severity": worst,
         "message": msg,
         "file": package.file,
         "line": package.line,
+        "end_line": package.line,
         "col": 1,
         "sca_vuln_ids": ids,
     }
+    if fixes:
+        finding["fixed_version"] = fixes[0]
+    finding.update(sca._cvss_fields(ordered[0]))
+    try:
+        from risk import attach_risk
+        attach_risk(finding)
+    except Exception:  # noqa: BLE001 - enrichment must not break the bot
+        pass
+    return finding
 
 
 # ---------------------------------------------------------------------------
