@@ -1,13 +1,19 @@
 {
-  "date": "2026-12-20",
+  "date": "2026-12-21",
   "corpus": {
-    "samples": 48,
-    "vulnerable": 24,
-    "safe": 24,
+    "samples": 91,
+    "scored_samples": 91,
+    "vulnerable": 45,
+    "safe": 46,
     "by_language": {
-      "python": 24,
-      "javascript": 18,
-      "typescript": 6
+      "dockerfile": 2,
+      "javascript": 20,
+      "python": 28,
+      "sca": 14,
+      "secrets": 15,
+      "terraform": 2,
+      "typescript": 8,
+      "yaml": 2
     }
   },
   "versions": {
@@ -20,138 +26,191 @@
     "configured": false,
     "note": "AI triage layer not configured in this run (no AI_API_URL/AI_API_KEY); no before/after AI numbers are claimed."
   },
-  "sca": "not exercised: corpus contains no dependency manifests",
+  "sca": {
+    "status": "partial",
+    "note": "OSV queried; some advisory details could not be fetched and were omitted (scored on returned findings)",
+    "warnings": [
+      "[sca] WARN: could not fetch RUSTSEC-2022-0013: HTTP Error 400: Bad Request",
+      "[sca] WARN: could not fetch GHSA-9hjg-9r4m-mvj7: HTTP Error 400: Bad Request",
+      "[sca] WARN: could not fetch GHSA-2rxp-v6pw-ch6m: HTTP Error 400: Bad Request"
+    ],
+    "findings": 27
+  },
   "braimsec": {
-    "findings_total": 68,
+    "findings_total": 85,
     "findings_by_file": {
-      "safe_eval_startup.py": 1,
-      "safe_js_cmd.js": 1,
-      "safe_js_eval.js": 2,
-      "safe_js_path.js": 4,
-      "safe_js_sqli.js": 1,
-      "safe_js_ssrf.js": 2,
-      "safe_js_xss.js": 3,
-      "safe_ssrf.py": 3,
-      "safe_ts_xss.ts": 2,
-      "safe_xss.py": 3,
+      "docker/vuln_root_user/Dockerfile": 2,
+      "gha/vuln_script_injection/workflow.yml": 2,
+      "sca/vuln_crates_regex/Cargo.lock": 1,
+      "sca/vuln_go_jwt/go.mod": 2,
+      "sca/vuln_npm_express/package-lock.json": 2,
+      "sca/vuln_npm_minimist/package-lock.json": 1,
+      "sca/vuln_pypi_pyyaml/requirements.txt": 6,
+      "sca/vuln_pypi_requests/requirements.txt": 9,
+      "sca/vuln_rubygems_rexml/Gemfile.lock": 6,
+      "tf/vuln_open_security_group/main.tf": 1,
       "vuln_cmd_injection.py": 4,
       "vuln_debug.py": 2,
-      "vuln_eval.py": 4,
+      "vuln_eval.py": 3,
       "vuln_hardcoded_secret.py": 1,
-      "vuln_js_cmd.js": 2,
-      "vuln_js_eval.js": 5,
+      "vuln_js_cmd.js": 1,
+      "vuln_js_eval.js": 3,
       "vuln_js_path.js": 2,
+      "vuln_js_prototype_pollution.js": 1,
       "vuln_js_secret.js": 2,
       "vuln_js_sqli.js": 1,
-      "vuln_js_ssrf.js": 2,
+      "vuln_js_ssrf.js": 1,
       "vuln_js_weak_crypto.js": 1,
-      "vuln_js_xss.js": 3,
+      "vuln_js_weak_random.js": 1,
+      "vuln_js_xss.js": 1,
       "vuln_path_traversal.py": 2,
       "vuln_pickle.py": 2,
+      "vuln_py_open_redirect.py": 1,
+      "vuln_py_weak_hash_password.py": 1,
+      "vuln_secret_aws_access_key.py": 1,
+      "vuln_secret_generic_api_key.js": 2,
+      "vuln_secret_github_token.js": 1,
+      "vuln_secret_jwt.py": 2,
+      "vuln_secret_private_key.py": 2,
+      "vuln_secret_sendgrid_key.js": 2,
+      "vuln_secret_slack_token.py": 2,
       "vuln_sqli.py": 2,
-      "vuln_ssrf.py": 3,
+      "vuln_ssrf.py": 1,
       "vuln_ts_cmd.ts": 1,
-      "vuln_ts_xss.ts": 2,
+      "vuln_ts_path_traversal.ts": 1,
+      "vuln_ts_sqli.ts": 1,
+      "vuln_ts_xss.ts": 1,
       "vuln_weak_crypto.py": 1,
-      "vuln_xss.py": 3,
+      "vuln_weak_random.py": 1,
+      "vuln_xss.py": 1,
       "vuln_yaml.py": 1
     },
     "groups": {
-      "python": {
-        "samples": 24,
-        "tp": 11,
-        "fp": 3,
-        "tn": 9,
-        "fn": 1,
-        "recall": 0.917,
-        "precision": 0.786,
-        "fpr": 0.25,
-        "missed": [
-          "vuln_weak_random.py"
-        ],
-        "false_alarms": [
-          "safe_eval_startup.py",
-          "safe_ssrf.py",
-          "safe_xss.py"
-        ]
+      "dockerfile": {
+        "samples": 2,
+        "tp": 1,
+        "fp": 0,
+        "tn": 1,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0,
+        "fpr": 0.0,
+        "missed": [],
+        "false_alarms": []
       },
       "javascript": {
-        "samples": 18,
-        "tp": 8,
-        "fp": 6,
-        "tn": 3,
-        "fn": 1,
-        "recall": 0.889,
-        "precision": 0.571,
-        "fpr": 0.667,
-        "missed": [
-          "vuln_js_weak_random.js"
-        ],
-        "false_alarms": [
-          "safe_js_cmd.js",
-          "safe_js_eval.js",
-          "safe_js_path.js",
-          "safe_js_sqli.js",
-          "safe_js_ssrf.js",
-          "safe_js_xss.js"
-        ]
+        "samples": 20,
+        "tp": 10,
+        "fp": 0,
+        "tn": 10,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0,
+        "fpr": 0.0,
+        "missed": [],
+        "false_alarms": []
+      },
+      "python": {
+        "samples": 28,
+        "tp": 14,
+        "fp": 0,
+        "tn": 14,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0,
+        "fpr": 0.0,
+        "missed": [],
+        "false_alarms": []
+      },
+      "sca": {
+        "samples": 14,
+        "tp": 7,
+        "fp": 0,
+        "tn": 7,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0,
+        "fpr": 0.0,
+        "missed": [],
+        "false_alarms": []
+      },
+      "secrets": {
+        "samples": 15,
+        "tp": 7,
+        "fp": 0,
+        "tn": 8,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0,
+        "fpr": 0.0,
+        "missed": [],
+        "false_alarms": []
+      },
+      "terraform": {
+        "samples": 2,
+        "tp": 1,
+        "fp": 0,
+        "tn": 1,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0,
+        "fpr": 0.0,
+        "missed": [],
+        "false_alarms": []
       },
       "typescript": {
-        "samples": 6,
-        "tp": 2,
-        "fp": 1,
-        "tn": 2,
-        "fn": 1,
-        "recall": 0.667,
-        "precision": 0.667,
-        "fpr": 0.333,
-        "missed": [
-          "vuln_ts_sqli.ts"
-        ],
-        "false_alarms": [
-          "safe_ts_xss.ts"
-        ]
+        "samples": 8,
+        "tp": 4,
+        "fp": 0,
+        "tn": 4,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0,
+        "fpr": 0.0,
+        "missed": [],
+        "false_alarms": []
+      },
+      "yaml": {
+        "samples": 2,
+        "tp": 1,
+        "fp": 0,
+        "tn": 1,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0,
+        "fpr": 0.0,
+        "missed": [],
+        "false_alarms": []
       },
       "all": {
-        "samples": 48,
-        "tp": 21,
-        "fp": 10,
-        "tn": 14,
-        "fn": 3,
-        "recall": 0.875,
-        "precision": 0.677,
-        "fpr": 0.417,
-        "missed": [
-          "vuln_js_weak_random.js",
-          "vuln_ts_sqli.ts",
-          "vuln_weak_random.py"
-        ],
-        "false_alarms": [
-          "safe_eval_startup.py",
-          "safe_js_cmd.js",
-          "safe_js_eval.js",
-          "safe_js_path.js",
-          "safe_js_sqli.js",
-          "safe_js_ssrf.js",
-          "safe_js_xss.js",
-          "safe_ssrf.py",
-          "safe_ts_xss.ts",
-          "safe_xss.py"
-        ]
+        "samples": 91,
+        "tp": 45,
+        "fp": 0,
+        "tn": 46,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0,
+        "fpr": 0.0,
+        "missed": [],
+        "false_alarms": []
       }
     }
   },
   "raw_semgrep": {
-    "findings_total": 59,
+    "findings_total": 76,
     "findings_by_file": {
+      "docker/vuln_root_user/Dockerfile": 1,
+      "gha/vuln_script_injection/workflow.yml": 1,
       "safe_eval_startup.py": 1,
       "safe_js_cmd.js": 1,
       "safe_js_eval.js": 2,
       "safe_js_path.js": 4,
+      "safe_js_prototype_pollution.js": 1,
       "safe_js_sqli.js": 1,
       "safe_js_ssrf.js": 2,
       "safe_js_xss.js": 3,
       "safe_ssrf.py": 2,
+      "safe_ts_path_traversal.ts": 3,
       "safe_ts_xss.ts": 2,
       "safe_xss.py": 3,
       "vuln_cmd_injection.py": 3,
@@ -160,6 +219,7 @@
       "vuln_js_cmd.js": 2,
       "vuln_js_eval.js": 4,
       "vuln_js_path.js": 2,
+      "vuln_js_prototype_pollution.js": 1,
       "vuln_js_secret.js": 1,
       "vuln_js_sqli.js": 1,
       "vuln_js_ssrf.js": 2,
@@ -167,43 +227,44 @@
       "vuln_js_xss.js": 3,
       "vuln_path_traversal.py": 1,
       "vuln_pickle.py": 1,
+      "vuln_py_weak_hash_password.py": 1,
+      "vuln_secret_aws_access_key.py": 1,
+      "vuln_secret_generic_api_key.js": 1,
+      "vuln_secret_jwt.py": 1,
+      "vuln_secret_private_key.py": 1,
+      "vuln_secret_sendgrid_key.js": 1,
+      "vuln_secret_slack_token.py": 1,
       "vuln_sqli.py": 2,
       "vuln_ssrf.py": 2,
       "vuln_ts_cmd.ts": 1,
+      "vuln_ts_path_traversal.ts": 3,
       "vuln_ts_xss.ts": 2,
       "vuln_weak_crypto.py": 1,
       "vuln_xss.py": 3,
       "vuln_yaml.py": 1
     },
     "groups": {
-      "python": {
-        "samples": 24,
-        "tp": 10,
-        "fp": 3,
-        "tn": 9,
-        "fn": 2,
-        "recall": 0.833,
-        "precision": 0.769,
-        "fpr": 0.25,
-        "missed": [
-          "vuln_hardcoded_secret.py",
-          "vuln_weak_random.py"
-        ],
-        "false_alarms": [
-          "safe_eval_startup.py",
-          "safe_ssrf.py",
-          "safe_xss.py"
-        ]
+      "dockerfile": {
+        "samples": 2,
+        "tp": 1,
+        "fp": 0,
+        "tn": 1,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0,
+        "fpr": 0.0,
+        "missed": [],
+        "false_alarms": []
       },
       "javascript": {
-        "samples": 18,
-        "tp": 8,
-        "fp": 6,
+        "samples": 20,
+        "tp": 9,
+        "fp": 7,
         "tn": 3,
         "fn": 1,
-        "recall": 0.889,
-        "precision": 0.571,
-        "fpr": 0.667,
+        "recall": 0.9,
+        "precision": 0.562,
+        "fpr": 0.7,
         "missed": [
           "vuln_js_weak_random.js"
         ],
@@ -213,39 +274,131 @@
           "safe_js_path.js",
           "safe_js_sqli.js",
           "safe_js_ssrf.js",
-          "safe_js_xss.js"
+          "safe_js_xss.js",
+          "safe_js_prototype_pollution.js"
         ]
       },
+      "python": {
+        "samples": 28,
+        "tp": 11,
+        "fp": 3,
+        "tn": 11,
+        "fn": 3,
+        "recall": 0.786,
+        "precision": 0.786,
+        "fpr": 0.214,
+        "missed": [
+          "vuln_hardcoded_secret.py",
+          "vuln_weak_random.py",
+          "vuln_py_open_redirect.py"
+        ],
+        "false_alarms": [
+          "safe_eval_startup.py",
+          "safe_ssrf.py",
+          "safe_xss.py"
+        ]
+      },
+      "sca": {
+        "samples": 14,
+        "tp": 0,
+        "fp": 0,
+        "tn": 7,
+        "fn": 7,
+        "recall": 0.0,
+        "precision": null,
+        "fpr": 0.0,
+        "missed": [
+          "sca/vuln_pypi_requests/requirements.txt",
+          "sca/vuln_pypi_pyyaml/requirements.txt",
+          "sca/vuln_npm_express/package-lock.json",
+          "sca/vuln_npm_minimist/package-lock.json",
+          "sca/vuln_go_jwt/go.mod",
+          "sca/vuln_crates_regex/Cargo.lock",
+          "sca/vuln_rubygems_rexml/Gemfile.lock"
+        ],
+        "false_alarms": []
+      },
+      "secrets": {
+        "samples": 15,
+        "tp": 6,
+        "fp": 0,
+        "tn": 8,
+        "fn": 1,
+        "recall": 0.857,
+        "precision": 1.0,
+        "fpr": 0.0,
+        "missed": [
+          "vuln_secret_github_token.js"
+        ],
+        "false_alarms": []
+      },
+      "terraform": {
+        "samples": 2,
+        "tp": 0,
+        "fp": 0,
+        "tn": 1,
+        "fn": 1,
+        "recall": 0.0,
+        "precision": null,
+        "fpr": 0.0,
+        "missed": [
+          "tf/vuln_open_security_group/main.tf"
+        ],
+        "false_alarms": []
+      },
       "typescript": {
-        "samples": 6,
-        "tp": 2,
-        "fp": 1,
+        "samples": 8,
+        "tp": 3,
+        "fp": 2,
         "tn": 2,
         "fn": 1,
-        "recall": 0.667,
-        "precision": 0.667,
-        "fpr": 0.333,
+        "recall": 0.75,
+        "precision": 0.6,
+        "fpr": 0.5,
         "missed": [
           "vuln_ts_sqli.ts"
         ],
         "false_alarms": [
-          "safe_ts_xss.ts"
+          "safe_ts_xss.ts",
+          "safe_ts_path_traversal.ts"
         ]
       },
+      "yaml": {
+        "samples": 2,
+        "tp": 1,
+        "fp": 0,
+        "tn": 1,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0,
+        "fpr": 0.0,
+        "missed": [],
+        "false_alarms": []
+      },
       "all": {
-        "samples": 48,
-        "tp": 20,
-        "fp": 10,
-        "tn": 14,
-        "fn": 4,
-        "recall": 0.833,
-        "precision": 0.667,
-        "fpr": 0.417,
+        "samples": 91,
+        "tp": 31,
+        "fp": 12,
+        "tn": 34,
+        "fn": 14,
+        "recall": 0.689,
+        "precision": 0.721,
+        "fpr": 0.261,
         "missed": [
           "vuln_hardcoded_secret.py",
           "vuln_js_weak_random.js",
           "vuln_ts_sqli.ts",
-          "vuln_weak_random.py"
+          "vuln_weak_random.py",
+          "vuln_secret_github_token.js",
+          "sca/vuln_pypi_requests/requirements.txt",
+          "sca/vuln_pypi_pyyaml/requirements.txt",
+          "sca/vuln_npm_express/package-lock.json",
+          "sca/vuln_npm_minimist/package-lock.json",
+          "sca/vuln_go_jwt/go.mod",
+          "sca/vuln_crates_regex/Cargo.lock",
+          "sca/vuln_rubygems_rexml/Gemfile.lock",
+          "vuln_py_open_redirect.py",
+          "tf/vuln_open_security_group/main.tf"
         ],
         "false_alarms": [
           "safe_eval_startup.py",
@@ -257,7 +410,9 @@
           "safe_js_xss.js",
           "safe_ssrf.py",
           "safe_ts_xss.ts",
-          "safe_xss.py"
+          "safe_xss.py",
+          "safe_js_prototype_pollution.js",
+          "safe_ts_path_traversal.ts"
         ]
       }
     }
