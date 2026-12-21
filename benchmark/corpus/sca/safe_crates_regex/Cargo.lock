@@ -1,0 +1,8 @@
+# SAFE: regex 1.11.1, patched release with no known OSV advisories
+# at corpus creation time.
+version = 3
+
+[[package]]
+name = "regex"
+version = "1.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
