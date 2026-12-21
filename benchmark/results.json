@@ -1,13 +1,14 @@
 {
   "date": "2026-12-21",
   "corpus": {
-    "samples": 91,
-    "scored_samples": 91,
-    "vulnerable": 45,
-    "safe": 46,
+    "samples": 103,
+    "scored_samples": 103,
+    "vulnerable": 51,
+    "safe": 52,
     "by_language": {
       "dockerfile": 2,
       "javascript": 20,
+      "kubernetes": 12,
       "python": 28,
       "sca": 14,
       "secrets": 15,
@@ -30,24 +31,28 @@
     "status": "partial",
     "note": "OSV queried; some advisory details could not be fetched and were omitted (scored on returned findings)",
     "warnings": [
-      "[sca] WARN: could not fetch RUSTSEC-2022-0013: HTTP Error 400: Bad Request",
-      "[sca] WARN: could not fetch GHSA-9hjg-9r4m-mvj7: HTTP Error 400: Bad Request",
-      "[sca] WARN: could not fetch GHSA-2rxp-v6pw-ch6m: HTTP Error 400: Bad Request"
+      "[sca] WARN: could not fetch GHSA-8q59-q68h-6hv4: Remote end closed connection without response"
     ],
-    "findings": 27
+    "findings": 29
   },
   "braimsec": {
-    "findings_total": 85,
+    "findings_total": 97,
     "findings_by_file": {
       "docker/vuln_root_user/Dockerfile": 2,
       "gha/vuln_script_injection/workflow.yml": 2,
-      "sca/vuln_crates_regex/Cargo.lock": 1,
+      "k8s/vuln_host_network/deployment.yaml": 2,
+      "k8s/vuln_latest_tag/deployment.yaml": 1,
+      "k8s/vuln_no_resource_limits/deployment.yaml": 1,
+      "k8s/vuln_privileged/deployment.yaml": 2,
+      "k8s/vuln_run_as_root/deployment.yaml": 2,
+      "k8s/vuln_secret_in_env/deployment.yaml": 1,
+      "sca/vuln_crates_regex/Cargo.lock": 2,
       "sca/vuln_go_jwt/go.mod": 2,
       "sca/vuln_npm_express/package-lock.json": 2,
       "sca/vuln_npm_minimist/package-lock.json": 1,
-      "sca/vuln_pypi_pyyaml/requirements.txt": 6,
-      "sca/vuln_pypi_requests/requirements.txt": 9,
-      "sca/vuln_rubygems_rexml/Gemfile.lock": 6,
+      "sca/vuln_pypi_pyyaml/requirements.txt": 5,
+      "sca/vuln_pypi_requests/requirements.txt": 10,
+      "sca/vuln_rubygems_rexml/Gemfile.lock": 7,
       "tf/vuln_open_security_group/main.tf": 1,
       "vuln_cmd_injection.py": 4,
       "vuln_debug.py": 2,
@@ -71,9 +76,9 @@
       "vuln_secret_generic_api_key.js": 2,
       "vuln_secret_github_token.js": 1,
       "vuln_secret_jwt.py": 2,
+      "vuln_secret_mailgun_key.js": 2,
       "vuln_secret_private_key.py": 2,
-      "vuln_secret_sendgrid_key.js": 2,
-      "vuln_secret_slack_token.py": 2,
+      "vuln_secret_twilio_key.py": 3,
       "vuln_sqli.py": 2,
       "vuln_ssrf.py": 1,
       "vuln_ts_cmd.ts": 1,
@@ -103,6 +108,18 @@
         "tp": 10,
         "fp": 0,
         "tn": 10,
+        "fn": 0,
+        "recall": 1.0,
+        "precision": 1.0,
+        "fpr": 0.0,
+        "missed": [],
+        "false_alarms": []
+      },
+      "kubernetes": {
+        "samples": 12,
+        "tp": 6,
+        "fp": 0,
+        "tn": 6,
         "fn": 0,
         "recall": 1.0,
         "precision": 1.0,
@@ -183,10 +200,10 @@
         "false_alarms": []
       },
       "all": {
-        "samples": 91,
-        "tp": 45,
+        "samples": 103,
+        "tp": 51,
         "fp": 0,
-        "tn": 46,
+        "tn": 52,
         "fn": 0,
         "recall": 1.0,
         "precision": 1.0,
@@ -197,10 +214,12 @@
     }
   },
   "raw_semgrep": {
-    "findings_total": 76,
+    "findings_total": 79,
     "findings_by_file": {
       "docker/vuln_root_user/Dockerfile": 1,
       "gha/vuln_script_injection/workflow.yml": 1,
+      "k8s/vuln_host_network/deployment.yaml": 1,
+      "k8s/vuln_privileged/deployment.yaml": 1,
       "safe_eval_startup.py": 1,
       "safe_js_cmd.js": 1,
       "safe_js_eval.js": 2,
@@ -231,9 +250,9 @@
       "vuln_secret_aws_access_key.py": 1,
       "vuln_secret_generic_api_key.js": 1,
       "vuln_secret_jwt.py": 1,
+      "vuln_secret_mailgun_key.js": 1,
       "vuln_secret_private_key.py": 1,
-      "vuln_secret_sendgrid_key.js": 1,
-      "vuln_secret_slack_token.py": 1,
+      "vuln_secret_twilio_key.py": 2,
       "vuln_sqli.py": 2,
       "vuln_ssrf.py": 2,
       "vuln_ts_cmd.ts": 1,
@@ -277,6 +296,23 @@
           "safe_js_xss.js",
           "safe_js_prototype_pollution.js"
         ]
+      },
+      "kubernetes": {
+        "samples": 12,
+        "tp": 2,
+        "fp": 0,
+        "tn": 6,
+        "fn": 4,
+        "recall": 0.333,
+        "precision": 1.0,
+        "fpr": 0.0,
+        "missed": [
+          "k8s/vuln_run_as_root/deployment.yaml",
+          "k8s/vuln_secret_in_env/deployment.yaml",
+          "k8s/vuln_latest_tag/deployment.yaml",
+          "k8s/vuln_no_resource_limits/deployment.yaml"
+        ],
+        "false_alarms": []
       },
       "python": {
         "samples": 28,
@@ -376,14 +412,14 @@
         "false_alarms": []
       },
       "all": {
-        "samples": 91,
-        "tp": 31,
+        "samples": 103,
+        "tp": 33,
         "fp": 12,
-        "tn": 34,
-        "fn": 14,
-        "recall": 0.689,
-        "precision": 0.721,
-        "fpr": 0.261,
+        "tn": 40,
+        "fn": 18,
+        "recall": 0.647,
+        "precision": 0.733,
+        "fpr": 0.231,
         "missed": [
           "vuln_hardcoded_secret.py",
           "vuln_js_weak_random.js",
@@ -398,7 +434,11 @@
           "sca/vuln_crates_regex/Cargo.lock",
           "sca/vuln_rubygems_rexml/Gemfile.lock",
           "vuln_py_open_redirect.py",
-          "tf/vuln_open_security_group/main.tf"
+          "tf/vuln_open_security_group/main.tf",
+          "k8s/vuln_run_as_root/deployment.yaml",
+          "k8s/vuln_secret_in_env/deployment.yaml",
+          "k8s/vuln_latest_tag/deployment.yaml",
+          "k8s/vuln_no_resource_limits/deployment.yaml"
         ],
         "false_alarms": [
           "safe_eval_startup.py",
