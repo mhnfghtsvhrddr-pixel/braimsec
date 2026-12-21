@@ -166,7 +166,8 @@ def test_webhooks_gate_schedule_slack_signing():
     body = {"name": "nightly", "target_path": _target(),
             "frequency": "daily", "run_time": "02:00",
             "timezone": "Asia/Beirut", "alert_severity": "warning",
-            "webhook_url": "https://93.184.216.34/hook"}
+            "webhook_url": "https://93.184.216.34/hook",
+            "permission_confirmed": True}
     r = c.post("/api/schedules", headers=_h(free_member), json=body)
     assert r.status_code == 402, r.text
     assert "Webhook alerts is not included" in r.json()["detail"]
