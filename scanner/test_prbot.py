@@ -272,9 +272,11 @@ def test_e2e_new_vuln_commented_moved_legacy_not(pr_repo, monkeypatch):
     assert res["stats"]["comments"] == 1, json.dumps(res["stats"])
     c = res["comments"][0]
     assert c["path"] == "app.py" and c["line"] == 6
-    # the moved legacy vuln was filtered by the base-branch dedup,
-    # the registry duplicates collapsed by line-dedup
-    assert res["stats"]["line_dups"] >= 1
+    # the moved legacy vuln was filtered by the base-branch dedup.
+    # Since 2026-12-21 the registry SSRF duplicates are excluded at the
+    # engine (taint rule covers the family), so no same-line duplicates
+    # reach the bot at all; dedupe_by_line itself is unit-tested above.
+    assert res["stats"]["line_dups"] == 0
     assert all(d["file"] != "legacy.py" or "legacy" in d["reason"]
                for d in res["dropped"])
     assert "BraimSec" in c["body"]
