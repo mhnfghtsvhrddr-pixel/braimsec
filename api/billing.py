@@ -279,15 +279,29 @@ def verify_key(raw: str):
     try:
         row = db.execute(
             """SELECT k.id AS key_id, k.org_id, k.key_prefix, k.role,
-                      k.project_id, o.plan
+                      k.project_id, k.last_used_at, o.plan
                FROM api_keys k JOIN organizations o ON o.id = k.org_id
                WHERE k.key_hash=? AND k.revoked=0 AND o.status='active'""",
             (_hash_key(raw),)).fetchone()
         if not row:
             return None
-        db.execute("UPDATE api_keys SET last_used_at=? WHERE id=?",
-                   (_now(), row["key_id"]))
-        db.commit()
+        # last_used_at is observability, not auth state: refresh it at
+        # most every 5 minutes so a busy key does not turn every API
+        # call into a SQLite write (WAL writer contention under load).
+        stale = True
+        if row["last_used_at"]:
+            try:
+                last = datetime.fromisoformat(row["last_used_at"])
+                if last.tzinfo is None:
+                    last = last.replace(tzinfo=timezone.utc)
+                stale = (datetime.now(timezone.utc) - last
+                         ).total_seconds() > 300
+            except ValueError:
+                stale = True
+        if stale:
+            db.execute("UPDATE api_keys SET last_used_at=? WHERE id=?",
+                       (_now(), row["key_id"]))
+            db.commit()
         return {"org_id": row["org_id"], "plan": row["plan"],
                 "key_id": row["key_id"], "key_prefix": row["key_prefix"],
                 "role": row["role"] or "member",
@@ -411,7 +425,8 @@ SEED_PLANS = [
      "elevated"),
     ("enterprise", "Enterprise", -1,
      -1, -1, -1, -1,
-     ["sarif-export", "webhooks", "pdf-reports", "sso", "priority-support",
+     ["sarif-export", "webhooks", "pdf-reports", "ai-triage",
+      "audit-log", "sso", "priority-support",
       "on-prem", "sla", "custom-invoices"],
      "elevated"),
 ]
@@ -558,7 +573,11 @@ def set_subscription_plan(org_id: str, plan_id: str, status: str = "active",
 
 
 def start_trial(org_id: str, plan_id: str = "pro", days: int = 7):
-    """7-day full-feature trial (the marketed duration)."""
+    """7-day trial on the given plan (default Pro, the marketed trial).
+
+    The trial carries exactly that plan's catalog features/quotas —
+    feature gates judge it through effective_plan like any subscription.
+    """
     ensure_subscription(org_id)
     trial_end = (datetime.now(timezone.utc)
                  + __import__("datetime").timedelta(days=days)).isoformat()
