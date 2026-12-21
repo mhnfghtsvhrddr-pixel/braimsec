@@ -34,7 +34,7 @@ if [[ -z "${SEMGREP}" || ! -x "$SEMGREP" ]]; then
 fi
 export SEMGREP_SEND_METRICS=off
 
-PACKS=(taint gha inject dockerfile terraform)
+PACKS=(taint gha inject dockerfile terraform kubernetes)
 
 AUDIT=0
 if [[ "${1:-}" == "--audit" ]]; then
