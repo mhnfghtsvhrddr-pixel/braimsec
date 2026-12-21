@@ -1381,12 +1381,38 @@ async function api(path, opts) {
       if (typeof refreshAuthBtn === "function") refreshAuthBtn();
     }
   }
-  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || (t("err.http") + r.status)); }
+  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(detailText(e.detail) || (t("err.http") + r.status)); }
   return r.json();
 }
+/* FastAPI validation errors carry detail as an ARRAY of {msg,...}
+   objects; String(array) renders "[object Object]". Flatten to text. */
+function detailText(d) {
+  if (!d) return "";
+  if (typeof d === "string") return d;
+  if (Array.isArray(d))
+    return d.map(x => (x && x.msg) ? x.msg : String(x)).join("; ");
+  return String(d.msg || d);
+}
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const fmtDT = s => s ? s.slice(0, 16).replace("T", " ") : "—";
-const fmtD = s => s ? s.slice(0, 10) : "—";
+/* Server timestamps are UTC ISO strings; show them in the viewer's
+   local timezone (slicing the string showed UTC, 2h behind Beirut).
+   Date-only strings (no "T") are calendar dates — never shift those. */
+function _localDate(s) {
+  if (!s || !String(s).includes("T")) return null;
+  const d = new Date(s);
+  return isNaN(d) ? null : d;
+}
+const _pad2 = n => String(n).padStart(2, "0");
+const fmtDT = s => {
+  const d = _localDate(s);
+  if (!d) return s ? String(s).slice(0, 16).replace("T", " ") : "—";
+  return `${d.getFullYear()}-${_pad2(d.getMonth() + 1)}-${_pad2(d.getDate())} ${_pad2(d.getHours())}:${_pad2(d.getMinutes())}`;
+};
+const fmtD = s => {
+  const d = _localDate(s);
+  if (!d) return s ? String(s).slice(0, 10) : "—";
+  return `${d.getFullYear()}-${_pad2(d.getMonth() + 1)}-${_pad2(d.getDate())}`;
+};
 const myPrefix = () => getKey().slice(0, 8);
 function getKey() { return (localStorage.getItem("braimsec_key") || "").trim(); }
 
@@ -3821,7 +3847,7 @@ async function openDetail(id) {
   document.querySelectorAll(".tfilter").forEach(b => b.classList.toggle("active", b.dataset.ts === ""));
   document.getElementById("view-scans").hidden = true;
   document.getElementById("view-detail").hidden = false;
-  await loadTeam();
+  await loadAssignees();
   await refreshDetail();
   clearInterval(pollTimer);
   pollTimer = setInterval(async () => {
@@ -3915,7 +3941,11 @@ function verdictBadge(f) {
   return `<span class="verdict ${cls}" title="${esc(f.ai_explanation || "")}">${esc(lbl)}${conf}</span>`;
 }
 
-async function loadTeam() {
+/* Assignees for finding triage (key holders from /api/team).
+   NOT loadTeam: the keys-tab team panel below owns that name — when
+   both were called loadTeam, the later definition won and this one
+   never ran, leaving the assignee filter/dropdowns always empty. */
+async function loadAssignees() {
   teamMembers = await api("/team").catch(() => []);
   const sel = document.getElementById("assignee-filter");
   sel.innerHTML = `<option value="">${t("flt.assignee_all")}</option>` + teamMembers.map(m =>
