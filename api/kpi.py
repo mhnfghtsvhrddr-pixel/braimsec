@@ -7,9 +7,18 @@ its denominator is zero — never an invented marketing percentage.
 - visitors: distinct anonymous visitor ids with a pageview in the month
   (first-party analytics; the public beacon can receive fake events, so
   this is an indicator, not accounting).
-- signups: organizations created in the month, owner org excluded.
-  Manual/test orgs cannot be distinguished from self-serve signups in
-  the current schema, so the count is labelled as-is.
+- signups: organizations created in the month, owner org and the
+  system trial org excluded. Manual/test orgs cannot be distinguished
+  from self-serve signups in the current schema, so the count is
+  labelled as-is.
+- funnel: visitors -> trial scans started -> trial scans completed ->
+  signups -> paid customers (new paid in month). Scan counts come from
+  the trial_scans/scans ledgers (server-side truth), not from beacon
+  events a visitor can fake or block. Every step rate is None
+  ("not enough data") when its denominator is zero. Steps are monthly
+  totals, not a per-visitor cohort: a signup this month may come from
+  last month's scan, so a rate can exceed 100% at tiny volumes — it is
+  shown as computed, never clamped or invented.
 - paid: distinct orgs with a *paid invoice* (invoices are minted only
   for confirmed payments — never for trials). Conversion is cumulative
   paid orgs / cumulative signups up to the month end.
@@ -35,6 +44,9 @@ from database import get_db
 
 LOCAL_TZ = ZoneInfo("Asia/Beirut")
 OWNER_ORG_ID = "owner"
+# System org that owns anonymous trial scans (api/main.py TRIAL_ORG_NAME);
+# it is not a signup and must never inflate the funnel.
+TRIAL_ORG_NAME = "BraimSec Trial (system)"
 
 # Initial goals, set after measuring the 2026-12 baseline (no external
 # customer yet). Editable from the dashboard; stored in kpi_goals.
@@ -186,11 +198,12 @@ def _month_kpis(db, month):
         (s, e)).fetchone()["c"]
     signups = db.execute(
         "SELECT COUNT(*) AS c FROM organizations"
-        " WHERE id!=? AND created_at>=? AND created_at<?",
-        (OWNER_ORG_ID, s, e)).fetchone()["c"]
+        " WHERE id!=? AND name!=? AND created_at>=? AND created_at<?",
+        (OWNER_ORG_ID, TRIAL_ORG_NAME, s, e)).fetchone()["c"]
     cum_signups = db.execute(
         "SELECT COUNT(*) AS c FROM organizations"
-        " WHERE id!=? AND created_at<?", (OWNER_ORG_ID, e)).fetchone()["c"]
+        " WHERE id!=? AND name!=? AND created_at<?",
+        (OWNER_ORG_ID, TRIAL_ORG_NAME, e)).fetchone()["c"]
     paid_covering = _paid_orgs_covering(db, s, e)
     if _table_exists(db, "invoices"):
         paid_ever = {r["org_id"] for r in db.execute(
@@ -231,6 +244,23 @@ def _month_kpis(db, month):
     scans_done = db.execute(
         "SELECT COUNT(*) AS c FROM scans WHERE finished_at>=?"
         " AND finished_at<?", (s, e)).fetchone()["c"]
+    scans_started = db.execute(
+        "SELECT COUNT(*) AS c FROM scans WHERE created_at>=?"
+        " AND created_at<?", (s, e)).fetchone()["c"]
+    scans_completed = db.execute(
+        "SELECT COUNT(*) AS c FROM scans WHERE status='done'"
+        " AND finished_at>=? AND finished_at<?", (s, e)).fetchone()["c"]
+    if _table_exists(db, "trial_scans"):
+        trial_started = db.execute(
+            "SELECT COUNT(*) AS c FROM trial_scans WHERE created_at>=?"
+            " AND created_at<?", (s, e)).fetchone()["c"]
+        trial_completed = db.execute(
+            "SELECT COUNT(*) AS c FROM trial_scans t"
+            " JOIN scans sc ON sc.id=t.scan_id"
+            " WHERE sc.status='done' AND sc.finished_at>=?"
+            " AND sc.finished_at<?", (s, e)).fetchone()["c"]
+    else:
+        trial_started = trial_completed = 0
 
     server = float(os.environ.get("KPI_SERVER_MONTHLY_USD", "6"))
     domain = float(os.environ.get("KPI_DOMAIN_MONTHLY_USD", "1.25"))
@@ -263,6 +293,24 @@ def _month_kpis(db, month):
             "sufficient_data": len(prev_paid) > 0,
         },
         "scans_finished": scans_done,
+        "scans_started": scans_started,
+        "scans_completed": scans_completed,
+        "trial_scans_started": trial_started,
+        "trial_scans_completed": trial_completed,
+        "funnel": {
+            "visitors": visitors,
+            "scan_started": trial_started,
+            "scan_completed": trial_completed,
+            "signups": signups,
+            "paid": len(new_paid),
+            "rates": {
+                "visitor_to_scan": _rate(trial_started, visitors),
+                "scan_completion": _rate(trial_completed, trial_started),
+                "scan_to_signup": _rate(signups, trial_completed),
+                "signup_to_paid": _rate(len(new_paid), signups),
+            },
+            "sufficient_data": visitors > 0,
+        },
         "scan_duration_seconds": {
             "count": len(durations),
             "average": (statistics.fmean(durations)
@@ -313,6 +361,10 @@ def monthly_kpis(month: str | None = None,
                     "paid last month and still paid this month /"
                     " paid last month",
                 "paid": "paid invoice only; trials never count",
+                "funnel": "visitors -> trial scans started -> trial "
+                          "scans completed -> signups -> new paid; "
+                          "monthly totals (not a cohort), rates None "
+                          "when the denominator is zero",
                 "cost": "estimate: server + domain amortised + AI usage",
             },
         }
