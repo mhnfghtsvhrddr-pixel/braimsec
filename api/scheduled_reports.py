@@ -223,6 +223,18 @@ def deliver_scheduled_report(report_schedule_id: str) -> dict:
         if not sched["enabled"]:
             return {"delivered": False, "reason": "schedule disabled"}
         org_id = sched["org_id"]
+        # Plan gate at delivery time too: a downgrade/expiry after the
+        # schedule was created must stop PDF delivery (catalog: Pro+).
+        # The owner org is never gated. Recorded on the row, not silent.
+        from billing import OWNER_ORG_ID, effective_plan  # noqa: E402
+        if org_id != OWNER_ORG_ID and "pdf-reports" not in (
+                effective_plan(org_id).get("features") or []):
+            db.execute("UPDATE report_schedules SET last_error=? WHERE id=?",
+                       ("skipped: PDF reports are not included in the "
+                        "current plan", sched["id"]))
+            db.commit()
+            return {"delivered": False,
+                    "reason": "skipped: plan does not include pdf-reports"}
         try:
             inputs = collect_report_inputs(db, org_id, sched["project_id"],
                                            sched["days"])
