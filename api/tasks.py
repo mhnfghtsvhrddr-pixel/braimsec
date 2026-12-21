@@ -77,6 +77,21 @@ from sink_audit import (  # noqa: E402
 
 log = logging.getLogger("braimsec.tasks")
 
+# Critical-error owner alerts (api/error_alerts.py): installed only in
+# real worker/beat processes via Celery signals — importing this module
+# (API process, tests) must not attach a root-logger alert handler.
+try:
+    from celery.signals import beat_init, worker_ready  # noqa: E402
+
+    def _install_error_alerts(**_kwargs):
+        from error_alerts import install_error_alert_handler  # noqa: E402
+        install_error_alert_handler()
+
+    worker_ready.connect(_install_error_alerts, weak=False)
+    beat_init.connect(_install_error_alerts, weak=False)
+except Exception:  # noqa: BLE001 - alerting must never block boot
+    pass
+
 BROKER_URL = os.environ.get("BRAIMSEC_BROKER_URL", "redis://127.0.0.1:6379/0")
 
 celery_app = Celery("braimsec", broker=BROKER_URL)
@@ -165,9 +180,54 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _finding_evidence_values(f: dict) -> tuple:
+    """(end_line, snippet, snippet_start_line, risk_json, cvss_vector,
+    cvss_score, fixed_version) for one engine finding, storage-safe.
+
+    The snippet arrives masked from scanner/evidence.py; it is masked
+    again here (defense in depth — storage must never hold a raw
+    secret) and length-capped. Risk is stored as JSON text; anything
+    malformed becomes NULL rather than breaking the scan insert.
+    """
+    def _int_or_none(v):
+        try:
+            return int(v) if v is not None else None
+        except (TypeError, ValueError):
+            return None
+    snippet = f.get("snippet")
+    snippet = mask_secrets(snippet)[:4000] \
+        if isinstance(snippet, str) and snippet else None
+    risk = f.get("risk")
+    risk_json = None
+    if isinstance(risk, dict):
+        try:
+            risk_json = mask_secrets(json.dumps(risk, ensure_ascii=False))
+        except (TypeError, ValueError):
+            risk_json = None
+    elif isinstance(risk, str) and risk:
+        risk_json = mask_secrets(risk)[:8000]
+    cvss_score = f.get("cvss_score")
+    if not isinstance(cvss_score, (int, float)) \
+            or not (0 <= cvss_score <= 10):
+        cvss_score = None
+    return (_int_or_none(f.get("end_line")), snippet,
+            _int_or_none(f.get("snippet_start_line")), risk_json,
+            (str(f["cvss_vector"])[:200]
+             if f.get("cvss_vector") else None),
+            float(cvss_score) if cvss_score is not None else None,
+            (str(f["fixed_version"])[:100]
+             if f.get("fixed_version") else None))
+
+
+from functools import lru_cache  # noqa: E402
+
+
+@lru_cache(maxsize=1)
 def _engine_versions() -> dict:
     """Best-effort engine versions for the report honesty appendix
-    (proposal Part 5 §4.1). Never raises; unknown versions are honest."""
+    (proposal Part 5 §4.1). Never raises; unknown versions are honest.
+    Cached per process: versions cannot change without a redeploy, and
+    the two subprocess probes cost ~seconds on every scan."""
     import subprocess
     out = {}
     for key, env, default, flag in (
@@ -343,33 +403,12 @@ def _owner_alert_stamp(db, event: str) -> None:
 def _send_owner_alert(subject: str, text: str) -> bool:
     """Dispatch subject/text to the owner org's email + Telegram channels.
 
-    Returns True when at least one channel was configured (individual
-    sends stay best-effort). Never raises.
+    Delegates to error_alerts.send_owner_channels (enabled emails only,
+    escaped HTML) so every owner alert shares one opt-out semantics.
+    Returns True when at least one channel was configured. Never raises.
     """
-    from email_alerts import get_org_emails, send_email, smtp_configured  # noqa: E402
-    from telegram_alerts import (get_org_chats, send_telegram,  # noqa: E402
-                                 telegram_configured)
-    from billing import OWNER_ORG_ID  # noqa: E402
-    configured = False
-    try:
-        html_body = "<p>" + html.escape(text).replace("\n", "<br>") + "</p>"
-        if smtp_configured():
-            configured = True
-            for row in get_org_emails(OWNER_ORG_ID):
-                try:
-                    send_email(row["email"], subject, text, html_body)
-                except Exception:  # noqa: BLE001 - per-recipient best-effort
-                    log.exception("owner alert email failed")
-        if telegram_configured():
-            configured = True
-            for row in get_org_chats(OWNER_ORG_ID):
-                try:
-                    send_telegram(row["chat_id"], "\u26a0\ufe0f " + text)
-                except Exception:  # noqa: BLE001 - per-recipient best-effort
-                    log.exception("owner alert telegram failed")
-    except Exception:  # noqa: BLE001 - alerting must never raise
-        log.exception("owner alert dispatch crashed")
-    return configured
+    from error_alerts import send_owner_channels  # noqa: E402
+    return send_owner_channels(subject, text)
 
 
 def _alert_owner_scan_failed(scan_id: str) -> None:
@@ -728,13 +767,16 @@ def _run_scan_impl(task_self, scan_id: str, target_dir: str,
             db.execute(
                 """INSERT INTO findings
                    (scan_id, tool, rule_id, severity, message, file, line, col,
-                    ai_verdict, ai_confidence, ai_explanation, ai_fix)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    ai_verdict, ai_confidence, ai_explanation, ai_fix,
+                    end_line, snippet, snippet_start_line, risk,
+                    cvss_vector, cvss_score, fixed_version)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (scan_id, f["tool"], f["rule_id"], f["severity"],
                  mask_secrets(f["message"]), f["file"], f["line"], f["col"],
                  f.get("ai_verdict"), f.get("ai_confidence"),
                  mask_secrets(f.get("ai_explanation")),
-                 mask_secrets(f.get("ai_fix"))),
+                 mask_secrets(f.get("ai_fix")),
+                 *_finding_evidence_values(f)),
             )
         db.execute(
             "UPDATE scans SET status='done', finished_at=?, total_findings=?,"
@@ -829,7 +871,8 @@ def check_dependencies():
     """Daily OSV re-check of captured dependency pins.
 
     New vulnerabilities disclosed after the original scan become
-    dashboard alerts (dependency_alerts) + audit records. Fail-soft:
+    dashboard alerts (dependency_alerts) + audit records + one grouped
+    message per org on its configured alert channels. Fail-soft:
     OSV/network errors create nothing and snapshots stay due.
     """
     import dependency_monitor
@@ -846,12 +889,20 @@ def check_dependencies():
                        "fixed_version": alert.get("fixed_version")}, "")
         except Exception:  # noqa: BLE001 - alert row is the record
             log.exception("dependency alert audit failed")
-    log.info("dependency check: due=%s checked=%s failed=%s new=%s",
+    # Fan new alerts out to each org's channels (email/Telegram/...),
+    # grouped + deduped by notified_at inside the dispatcher.
+    dispatch = dependency_monitor.dispatch_alert_notifications()
+    log.info("dependency check: due=%s checked=%s failed=%s new=%s "
+             "notified=%s pending_no_channel=%s",
              result.get("due"), result.get("checked"),
-             result.get("failed"), len(result.get("new_alerts", [])))
+             result.get("failed"), len(result.get("new_alerts", [])),
+             dispatch.get("notified"),
+             dispatch.get("pending_no_channel"))
     return {"due": result.get("due"), "checked": result.get("checked"),
             "failed": result.get("failed"),
-            "new_alerts": len(result.get("new_alerts", []))}
+            "new_alerts": len(result.get("new_alerts", [])),
+            "notified": dispatch.get("notified"),
+            "pending_no_channel": dispatch.get("pending_no_channel")}
 
 
 @celery_app.task(name="braimsec.run_ai_review", bind=True, max_retries=2,
