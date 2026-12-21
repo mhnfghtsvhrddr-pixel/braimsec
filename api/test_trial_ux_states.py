@@ -60,6 +60,10 @@ def test_trial_page_has_fallback_draft_exit_and_aria():
                    "اتصال مشفر وآمن", "Encrypted & secure",
                    "إلغاء الاشتراك فوراً", "DELETE",
                    "wa.me/96176084582",
+                   # 422 detail arrays are flattened, never
+                   # "[object Object]" in the status line
+                   "function detailText(d)", "detailText(j.detail)",
+                   "detailText(jj.detail)",
                    "@media(max-width:640px)",
                    "form>button{flex:1 1 100%;width:100%;min-height:56px"):
         assert needle in r.text, needle
