@@ -27,7 +27,14 @@ CREATE TABLE IF NOT EXISTS findings (
     message TEXT,
     file TEXT,
     line INTEGER,
-    col INTEGER
+    col INTEGER,
+    end_line INTEGER,
+    snippet TEXT,
+    snippet_start_line INTEGER,
+    risk TEXT,
+    cvss_vector TEXT,
+    cvss_score REAL,
+    fixed_version TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_findings_scan ON findings(scan_id);
 -- Subscription foundation: orgs, per-customer API keys, monthly quotas.
@@ -673,6 +680,16 @@ def init_db():
     # the sources at AI-review time; may be gone for cleaned-up zip uploads)
     if "target_dir" not in scan_cols:
         conn.execute("ALTER TABLE scans ADD COLUMN target_dir TEXT")
+    # Lightweight migration: finding evidence/risk fields emitted by
+    # the engines (scanner/evidence.py masked snippet, scanner/risk.py
+    # JSON, SCA CVSS/fixed_version). All nullable: rows from older
+    # scans simply have none, consumers report absence honestly.
+    for col, ctype in (("end_line", "INTEGER"), ("snippet", "TEXT"),
+                       ("snippet_start_line", "INTEGER"),
+                       ("risk", "TEXT"), ("cvss_vector", "TEXT"),
+                       ("cvss_score", "REAL"), ("fixed_version", "TEXT")):
+        if col not in cols:
+            conn.execute(f"ALTER TABLE findings ADD COLUMN {col} {ctype}")
     # Lightweight migration: AI fix suggestions (cached per finding)
     finding_cols = {r["name"] for r in conn.execute("PRAGMA table_info(findings)")}
     for col, ctype in (("fix_diff", "TEXT"), ("fix_explanation", "TEXT"),
