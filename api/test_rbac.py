@@ -69,7 +69,7 @@ def test_viewer_is_read_only(keys, _mock_engines):
     v = _h(keys["viewer"])
     with TestClient(main.app) as c:
         assert c.get("/api/scans", headers=v).status_code == 200
-        r = c.post("/api/scans", headers=v, data={"target_path": _target()})
+        r = c.post("/api/scans", headers=v, data={"permission_confirmed": "true", "target_path": _target()})
         assert r.status_code == 403, r.text
         r = c.post("/api/scans/nope/ai-review", headers=v)
         assert r.status_code == 403, r.text
@@ -80,7 +80,7 @@ def test_viewer_is_read_only(keys, _mock_engines):
 def test_member_can_scan_but_not_manage_keys(keys, _mock_engines):
     m = _h(keys["member"])
     with TestClient(main.app) as c:
-        r = c.post("/api/scans", headers=m, data={"target_path": _target()})
+        r = c.post("/api/scans", headers=m, data={"permission_confirmed": "true", "target_path": _target()})
         assert r.status_code == 200, r.text
         assert c.get("/api/keys", headers=m).status_code == 403
         assert c.post("/api/keys", headers=m, json={"role": "viewer"}).status_code == 403
@@ -105,7 +105,7 @@ def test_admin_manages_keys_but_cannot_grant_admin(keys):
         # The minted viewer key really works as viewer.
         vkey = body["key"]
         assert c.get("/api/scans", headers=_h(vkey)).status_code == 200
-        r = c.post("/api/scans", headers=_h(vkey), data={"target_path": _target()})
+        r = c.post("/api/scans", headers=_h(vkey), data={"permission_confirmed": "true", "target_path": _target()})
         assert r.status_code == 403
         # Revoke it.
         kid = next(k["id"] for k in keys_list if k["key_prefix"] == body["key_prefix"])
