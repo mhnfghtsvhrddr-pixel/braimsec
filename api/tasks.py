@@ -112,18 +112,27 @@ celery_app.conf.update(
     task_default_queue="scans",
     broker_transport_options=_transport_options,
     timezone="UTC",                 # schedule cadences are stored UTC-aware
+    # Periodic/control tasks run on a dedicated "control" queue consumed
+    # by its own lightweight worker (see deploy/docker-compose.prod.yml).
+    # They must NEVER share the "scans" queue: two long scans occupy both
+    # scan-worker slots for up to 600s each, so heartbeat/check_schedules
+    # queued behind them went stale and /api/health flapped to 503
+    # (2026-12-21). Short expires drop stale periodic ticks instead of
+    # flooding the queue when a worker recovers.
     beat_schedule={
         # Every minute: claim due schedules and enqueue their scans.
         # Idempotent via the DB claim in scheduler.run_scheduler_once.
         "braimsec.check-schedules": {
             "task": "braimsec.check_schedules",
             "schedule": 60.0,
+            "options": {"queue": "control", "expires": 300},
         },
         # Worker liveness probe: beat enqueues it every 60s; the WORKER
         # executes it and stamps the shared DB. /api/health reads the stamp.
         "braimsec.heartbeat": {
             "task": "braimsec.heartbeat",
             "schedule": 60.0,
+            "options": {"queue": "control", "expires": 120},
         },
         # Trial-lead second reminder: every 6h, nudge leads whose first
         # report email went out 3+ days ago and who never got reminded.
@@ -737,6 +746,13 @@ def _run_scan_impl(task_self, scan_id: str, target_dir: str,
     db = get_db()
     will_retry = False
     try:
+        # Terminal guard: a redelivered/duplicate task for a scan that
+        # already finished (done/failed, incl. superseded queue dedup)
+        # must not re-run engines or resurrect the scan.
+        _row = db.execute("SELECT status FROM scans WHERE id=?",
+                          (scan_id,)).fetchone()
+        if _row is not None and _row["status"] in ("done", "failed"):
+            return {"scan_id": scan_id, "skipped": _row["status"]}
         # Idempotency: a redelivered task must not duplicate findings.
         db.execute("DELETE FROM findings WHERE scan_id=?", (scan_id,))
         db.execute("UPDATE scans SET status='running', started_at=?,"
