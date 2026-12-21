@@ -707,6 +707,27 @@ def startup():
     install_error_alert_handler()
 
 
+PERMISSION_CONFIRMED_ERROR = (
+    "permission_confirmed=true is required: confirm you own this "
+    "repository/target or have permission to scan it. / "
+    "يلزم تأكيد الصلاحية: أكّد أنك تملك هذا المستودع/الهدف أو لديك "
+    "إذن بفحصه (permission_confirmed=true).")
+
+
+def _require_permission_confirmed(value) -> None:
+    """Manual/trial scan creation needs an explicit ownership/permission
+    confirmation (checkbox in the UI, permission_confirmed=true in the
+    API). Automatic flows are exempt by design and never call this:
+    GitHub/GitLab webhook + PR/MR scans of owner-linked repos, scheduled
+    scans of a previously confirmed target, and rescans of a scan that
+    was already confirmed when created."""
+    if value is True or (isinstance(value, str)
+                         and value.strip().lower() in
+                         ("true", "1", "yes", "on")):
+        return
+    raise HTTPException(400, PERMISSION_CONFIRMED_ERROR)
+
+
 def _new_scan(org_id: str, target_name: str, target_dir: str,
               cleanup_dir, background_tasks: BackgroundTasks,
               webhook_url: str | None = None,
@@ -803,6 +824,7 @@ async def create_scan(
     webhook_url: str | None = Form(None),
     baseline_scan_id: str | None = Form(None),
     project_id: str | None = Form(None),
+    permission_confirmed: str | None = Form(None),
 ):
     """Start a scan from a server-local path or an uploaded zip.
 
@@ -819,8 +841,14 @@ async def create_scan(
 
     Optional ``project_id``: file the scan under a project. A
     project-scoped key is always filed under its own project.
+
+    ``permission_confirmed=true`` is required: the caller confirms they
+    own the target or have permission to scan it. Checked after the
+    role gate (viewers still get 403) and before quota/webhook work,
+    so a rejected request consumes nothing.
     """
     require_role(request, "member")  # scans consume quota: not for viewers
+    _require_permission_confirmed(permission_confirmed)
     require_webhooks_feature(request, webhook_url)
     org_id = request.state.org_id
     # Resolve the scan's project: scoped keys are pinned to their own
@@ -913,7 +941,8 @@ async def create_scan(
             shutil.rmtree(workdir, ignore_errors=True)
             raise
         _audit(request, "scan.created", "scan", result["scan_id"],
-               {"target": filename, "via": "upload", "project_id": project_id})
+               {"target": filename, "via": "upload", "project_id": project_id,
+                "permission_confirmed": True})
         return result
 
     if target_path:
@@ -926,7 +955,8 @@ async def create_scan(
                            project_id=project_id)
         _audit(request, "scan.created", "scan", result["scan_id"],
                {"target": target_dir, "via": "target_path",
-                "baseline": bool(baseline_scan_id), "project_id": project_id})
+                "baseline": bool(baseline_scan_id), "project_id": project_id,
+                "permission_confirmed": True})
         return result
 
     raise HTTPException(400, "Provide target_path or upload a zip file")
@@ -1717,7 +1747,9 @@ def rescan_scan(request: Request, scan_id: str,
     of the same org — queue a placeholder scan (quota consumed) and
     clone the branch head in the background, keeping the source
     target_name so diff grouping stays one group; (c) otherwise an
-    honest 409: the sources were deleted after the scan
+    No permission_confirmed needed here: a rescan repeats a target
+    whose ownership/permission was confirmed at creation (or an
+    owner-linked VCS repo). The honest 409: sources were deleted
     (zero-retention) and the code must be re-uploaded or the repo
     reconnected. Consumes one scan of quota like a normal scan.
     """
@@ -2269,6 +2301,9 @@ async def create_schedule(request: Request):
     ``target_path`` must resolve inside the scan sandbox (same guard as
     ``POST /api/scans``); ``webhook_url`` is optional — when empty the
     schedule alerts by email only (see ``/api/alert-emails``).
+    ``permission_confirmed: true`` is required in the JSON body: creating
+    the schedule is the manual confirmation moment; the automatic runs
+    it later triggers are exempt.
     """
     from scheduler import compute_next_run  # noqa: E402
     require_role(request, "member")
@@ -2277,6 +2312,7 @@ async def create_schedule(request: Request):
         body = await request.json()
     except Exception:  # noqa: BLE001 - malformed JSON
         body = {}
+    _require_permission_confirmed(body.get("permission_confirmed"))
     spec = _validate_schedule_body(body)
     require_webhooks_feature(request, spec.get("webhook_url"))
     # Fail fast on a bad target: reuse the scan sandbox guard.
@@ -2348,6 +2384,10 @@ async def update_schedule(request: Request, schedule_id: str):
         raise HTTPException(404, "Schedule not found")
     sched = dict(row)
     spec = _validate_schedule_body(body, partial=True)
+    if ("target_path" in spec
+            and spec["target_path"] != sched.get("target_path")):
+        # Pointing a schedule at a new target is a new manual choice.
+        _require_permission_confirmed(body.get("permission_confirmed"))
     if spec.get("webhook_url"):
         require_webhooks_feature(request, spec["webhook_url"])
     if "target_path" in spec:
@@ -6049,9 +6089,17 @@ def _trial_counts(ip: str) -> tuple[int, int]:
 @limiter.limit("3/hour")
 async def create_trial_scan(request: Request,
                             background_tasks: BackgroundTasks,
-                            repo_url: str = Form(...)):
-    """Start a free trial scan of a public GitHub/GitLab repository."""
+                            repo_url: str = Form(...),
+                            permission_confirmed: str | None = Form(None)):
+    """Start a free trial scan of a public GitHub/GitLab repository.
+
+    ``permission_confirmed=true`` is required (the trial-page checkbox):
+    the visitor confirms they own the repo or have permission to scan
+    it. Checked first — a rejected request clones nothing and consumes
+    none of the daily caps."""
     import shutil
+
+    _require_permission_confirmed(permission_confirmed)
 
     from vcs import clone_public_repo, validate_repo_url
     try:
@@ -6691,6 +6739,8 @@ font-size:13px;cursor:pointer}
 #errbox{display:none;border-color:#8a5a2b;background:#241a10}
 #draftbox{display:none;border-color:#4f6df5}
 .num{direction:ltr;unicode-bidi:isolate}
+form label.perm{flex:1 1 100%;display:flex;gap:10px;align-items:flex-start;font-size:14px;line-height:1.6;color:#c8ceea;cursor:pointer}
+form label.perm input{flex:none;width:20px;height:20px;margin-top:2px;accent-color:#4f6df5}
 @media(max-width:640px){body{padding:28px 16px}h1{font-size:25px;line-height:1.3;margin:0 0 12px;padding-inline-end:76px;box-sizing:border-box}form{gap:10px;margin:16px 0}input{flex:1 1 100%;min-height:54px;padding:14px 16px;font-size:16px}button{min-height:48px}form>button{flex:1 1 100%;width:100%;min-height:56px;font-size:17px;font-weight:700}.btn2{min-height:48px}#lang-btn{min-height:44px}#steps{margin:14px 0}}
 </style></head><body>
 <button id="lang-btn">عربي</button>
@@ -6713,6 +6763,8 @@ font-size:13px;cursor:pointer}
 <form id="f"><label class="priv" for="u" id="t-url-label"></label>
 <input id="u" type="url" required dir="ltr" autocomplete="off" spellcheck="false"
 placeholder="https://github.com/owner/repo" aria-describedby="t-limits">
+<label class="perm" for="perm"><input id="perm" type="checkbox" required>
+<span id="t-perm"></span></label>
 <button id="b" type="submit">Scan</button></form>
 <p><button class="btn2" id="demo-b" type="button">⚡</button>
 <button class="btn2" id="back-b" type="button" hidden></button>
@@ -6761,6 +6813,8 @@ stop:"Stop watching",stopped:"Stopped watching. The scan may still finish on the
 draft_found:"We found a saved draft from your last visit.",
 resume:"Resume where I left off",clear_draft:"Discard draft",
 url_label:"Public repository URL",
+perm:"I confirm I own this repository or have permission to scan it.",
+perm_required:"Please confirm you own this repository or have permission to scan it before starting.",
 steps:["1 · Repository","2 · Scan","3 · Report"],
 steps_label:"Trial steps",progress_label:"Scan progress",
 privacy:"🔒 Privacy: we clone, scan, then delete — your code is never stored.",
@@ -6793,6 +6847,8 @@ stop:"إيقاف المتابعة",stopped:"وقفت المتابعة. الفح�
 draft_found:"لقينا مسودة محفوظة من زيارتك الماضية.",
 resume:"كمل من وين وقفت",clear_draft:"احذف المسودة",
 url_label:"رابط المستودع العام",
+perm:"أؤكد أنني أملك هذا المستودع أو لديّ إذن بفحصه.",
+perm_required:"رجاءً أكّد أنك تملك هذا المستودع أو لديك إذن بفحصه قبل البدء.",
 steps:["1 · المستودع","2 · الفحص","3 · التقرير"],
 steps_label:"خطوات التجربة",progress_label:"تقدم الفحص",
 privacy:"🔒 خصوصيتك: ننسخ المستودع، نفحصه، ثم نحذفه — كودك لا يُخزَّن أبداً.",
@@ -6866,6 +6922,7 @@ $("save-exit-b").textContent=T("save_exit");
 $("stop-b").textContent=T("stop");
 $("retry-b").textContent=T("retry");
 $("t-url-label").textContent=T("url_label");
+$("t-perm").textContent=T("perm");
 $("draft-msg").textContent=T("draft_found");
 $("draft-resume").textContent=T("resume");
 $("draft-clear").textContent=T("clear_draft");
@@ -6886,6 +6943,7 @@ LASTN=st.trial_scans_done||0;renderCount();}).catch(()=>{});
 const PREFILL=QS.get("repo")||QS.get("repo_url")||"";
 const draft=loadDraft();
 if(/^https:\\/\\/(github|gitlab)\\.com\\//.test(PREFILL)){$("u").value=PREFILL;saveDraft();}
+if(QS.get("permission_confirmed")==="true")$("perm").checked=true;
 else if(draft&&(draft.repo||draft.scan_id)){
 $("u").value=draft.repo||"";
 $("draftbox").style.display="block";}
@@ -6897,7 +6955,7 @@ else{$("u").focus();}});
 $("draft-clear").addEventListener("click",()=>{
 clearDraft();$("draftbox").style.display="none";$("u").value="";SCAN_ID="";setStep(1);});
 $("u").addEventListener("input",()=>saveDraft());
-$("demo-b").addEventListener("click",()=>{$("u").value=DEMO_URL;saveDraft();f.requestSubmit();});
+$("demo-b").addEventListener("click",()=>{$("u").value=DEMO_URL;$("perm").checked=false;saveDraft();$("perm").focus();});
 $("back-b").addEventListener("click",()=>{
 POLLING=false;$("stop-b").hidden=true;b.disabled=false;hideErr();
 setStep(1);$("u").focus();window.scrollTo(0,0);});
@@ -6915,6 +6973,7 @@ const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),ms);
 try{return await fetch(url,Object.assign({},opts,{signal:ctl.signal}));}
 finally{clearTimeout(timer);}}
 f.addEventListener("submit",async e=>{e.preventDefault();hideErr();
+if(!$("perm").checked){s.textContent=T("perm_required");$("perm").focus();return}
 b.disabled=true;o.innerHTML="";PC=0;
 LASTU=$("u").value;SCAN_ID="";setStep(2);saveDraft();
 $("pbar").style.display="none";$("skel").hidden=true;$("pfill").style.width="0";
@@ -6922,7 +6981,7 @@ $("pbar").setAttribute("aria-valuenow","0");
 s.textContent=T("starting");track("trial_step_start");
 try{
 const r=await fetchTimeout("/api/trial/scans",{method:"POST",
-body:new URLSearchParams({repo_url:LASTU})},30000);
+body:new URLSearchParams({repo_url:LASTU,permission_confirmed:"true"})},30000);
 const j=await r.json();
 if(!r.ok){track("trial_step_fail");
 s.textContent=(j.detail||T("failed"));b.disabled=false;setStep(1);
