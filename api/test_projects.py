@@ -76,7 +76,7 @@ def _target(name):
 
 
 def _scan(c, key, target, project_id=None):
-    data = {"target_path": target}
+    data = {"target_path": target, "permission_confirmed": "true"}
     if project_id:
         data["project_id"] = project_id
     r = c.post("/api/scans", headers=_h(key), data=data)
@@ -125,11 +125,11 @@ def test_scan_filing_and_visibility(ctx, _mock_engines):
                      headers=_h(ctx["p_member"])).status_code == 404
         # Scoped key cannot file into another project.
         r = c.post("/api/scans", headers=_h(ctx["p_member"]),
-                   data={"target_path": _target("d"), "project_id": ctx["p2"]})
+                   data={"permission_confirmed": "true", "target_path": _target("d"), "project_id": ctx["p2"]})
         assert r.status_code == 403, r.text
         # Unknown project_id -> 400.
         r = c.post("/api/scans", headers=_h(ctx["member"]),
-                   data={"target_path": _target("e"), "project_id": "proj_nope"})
+                   data={"permission_confirmed": "true", "target_path": _target("e"), "project_id": "proj_nope"})
         assert r.status_code == 400, r.text
 
 
@@ -198,7 +198,7 @@ def test_projects_are_org_isolated(ctx):
     with TestClient(main.app) as c:
         # Other org cannot use Hooli's project id.
         r = c.post("/api/scans", headers=_h(other_admin),
-                   data={"target_path": _target("g"), "project_id": ctx["p1"]})
+                   data={"permission_confirmed": "true", "target_path": _target("g"), "project_id": ctx["p1"]})
         assert r.status_code in (400, 403), r.text
         # Other org's project list is empty.
         assert c.get("/api/projects", headers=_h(other_admin)).json() == []
