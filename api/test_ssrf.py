@@ -165,5 +165,5 @@ def test_api_rejects_ssrf_webhook_url(tmp_path):
         for bad in ("http://169.254.169.254/x", "http://127.0.0.1:9/x",
                     "http://10.1.2.3/hook"):
             r = c.post("/api/scans", headers={"x-api-key": "test-key-123"},
-                       data={"target_path": str(d), "webhook_url": bad})
+                       data={"permission_confirmed": "true", "target_path": str(d), "webhook_url": bad})
             assert r.status_code == 400, (bad, r.text)
