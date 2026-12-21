@@ -68,7 +68,7 @@ def seeded():
             db.execute(
                 "INSERT INTO scans (id,target_name,status,created_at,"
                 "started_at,finished_at,org_id) VALUES"
-                " (?,?,'completed',?,?,?,?)",
+                " (?,?,'done',?,?,?,?)",
                 (f"scan{uid}{n}", "t", st, st, fin, org_a))
         db.commit()
     finally:
