@@ -824,5 +824,27 @@ def init_db():
                 f"ALTER TABLE vcs_repos ADD COLUMN {_col} TEXT")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_pr_scans_repo"
                  " ON pr_scans(repo_id, pr_number)")
+    # Migration: scan completion-webhook signing secrets were stored
+    # plaintext in scans.webhook_secret; encrypt them at rest
+    # (enc:v1: Fernet, same scheme as the *_enc columns). Idempotent:
+    # already-encrypted rows are skipped by the prefix check. Without
+    # BRAIMSEC_API_KEY encryption is impossible — leave rows as-is
+    # (delivery still handles legacy plaintext) rather than break
+    # startup; they migrate on the first boot that has the key.
+    try:
+        from secret_crypto import ENC_PREFIX, encrypt_at_rest
+        legacy = conn.execute(
+            "SELECT id, webhook_secret FROM scans"
+            " WHERE webhook_secret IS NOT NULL AND webhook_secret != ''"
+            " AND webhook_secret NOT LIKE ?",
+            (ENC_PREFIX + "%",)).fetchall()
+        for row in legacy:
+            conn.execute(
+                "UPDATE scans SET webhook_secret=? WHERE id=?",
+                (encrypt_at_rest(row["webhook_secret"]), row["id"]))
+    except Exception:  # noqa: BLE001 - never block startup on migration
+        import logging
+        logging.getLogger(__name__).warning(
+            "webhook secret encryption migration skipped", exc_info=True)
     conn.commit()
     conn.close()
