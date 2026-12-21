@@ -56,7 +56,8 @@ runs:
         zip -qr "$RUNNER_TEMP/braimsec-code.zip" . -x '.git/*'
         RESP=$(curl -sf -X POST "$BRAIMSEC_API_URL/api/scans" \
           -H "X-API-Key: $BRAIMSEC_API_KEY" \
-          -F "file=@$RUNNER_TEMP/braimsec-code.zip")
+          -F "file=@$RUNNER_TEMP/braimsec-code.zip" \
+          -F "permission_confirmed=true")
         SCAN_ID=$(printf '%s' "$RESP" | python3 -c \
           "import json,sys; print(json.load(sys.stdin)['scan_id'])")
         echo "BraimSec scan: $SCAN_ID"
