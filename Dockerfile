@@ -7,6 +7,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY api/ ./api/
 COPY dashboard/ ./dashboard/
+COPY benchmark/results.json ./benchmark/results.json
 
 # Non-root runtime user (uid/gid 10001, same as the production images).
 # /app is chowned so the dev server can write its local DB/__pycache__.
