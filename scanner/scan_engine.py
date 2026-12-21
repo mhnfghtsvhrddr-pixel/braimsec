@@ -30,6 +30,8 @@ import tempfile
 
 from sca import run_sca
 from rule_scope import select_rule_configs
+from evidence import attach_evidence
+from risk import attach_risk
 
 log = logging.getLogger(__name__)
 
@@ -82,6 +84,16 @@ _TERRAFORM_RULES_DEFAULT = os.path.join(
     "braimsec-terraform.yaml")
 BRAIMSEC_TERRAFORM_RULES = os.environ.get("BRAIMSEC_TERRAFORM_RULES",
                                           _TERRAFORM_RULES_DEFAULT)
+
+# BraimSec Kubernetes rules (privileged / host namespaces / run-as-root /
+# plaintext env secrets / :latest images / missing resource limits).
+# Loaded alongside `--config auto` like the other packs. Env override
+# for tests: BRAIMSEC_K8S_RULES=path (empty string disables the pack).
+_K8S_RULES_DEFAULT = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "rules",
+    "braimsec-kubernetes.yaml")
+BRAIMSEC_K8S_RULES = os.environ.get("BRAIMSEC_K8S_RULES",
+                                    _K8S_RULES_DEFAULT)
 
 ENGINE_NAME = "BraimSec Scanner"
 ENGINE_VERSION = "0.1.0"
@@ -138,6 +150,27 @@ BRAIMSEC_GITLEAKS_CONFIG = os.environ.get("BRAIMSEC_GITLEAKS_CONFIG",
 SEMGREP_SEVERITY = {"ERROR": "error", "WARNING": "warning", "INFO": "note"}
 
 
+def normalize_severity(semgrep_severity, metadata=None):
+    """Semgrep severity + rule metadata -> BraimSec severity band.
+
+    Bands: error (critical) / warning (high) / medium / note (low).
+    Semgrep has only ERROR/WARNING/INFO, which used to make the
+    "medium" band unreachable: every WARNING folded to "high" in the
+    API, including pure-hygiene rules. A WARNING whose rule metadata
+    declares impact MEDIUM or LOW (mutable tags, missing limits,
+    unpinned actions, disabled backups — real, but not directly
+    exploitable) is now honestly "medium". WARNING with impact HIGH
+    or no impact metadata stays "warning" (conservative: unknown
+    impact is never downgraded). ERROR is always "error".
+    """
+    sev = SEMGREP_SEVERITY.get(semgrep_severity, "warning")
+    if sev == "warning":
+        impact = str((metadata or {}).get("impact") or "").upper()
+        if impact in ("MEDIUM", "LOW"):
+            return "medium"
+    return sev
+
+
 def _custom_pack_specs():
     """(name, path, languages) for each BraimSec custom rule pack.
 
@@ -153,6 +186,7 @@ def _custom_pack_specs():
          {"python", "javascript", "typescript"}),
         ("dockerfile", BRAIMSEC_DOCKERFILE_RULES, {"dockerfile"}),
         ("terraform", BRAIMSEC_TERRAFORM_RULES, {"terraform"}),
+        ("kubernetes", BRAIMSEC_K8S_RULES, {"yaml"}),
     ]
 
 
@@ -238,15 +272,25 @@ def run_semgrep(target, scope=None, base_configs=None):
 
     findings = []
     for r in data.get("results", []):
-        findings.append({
+        extra = r.get("extra", {}) or {}
+        finding = {
             "tool": "semgrep",
             "rule_id": r.get("check_id", "unknown"),
-            "severity": SEMGREP_SEVERITY.get(r.get("extra", {}).get("severity"), "warning"),
-            "message": r.get("extra", {}).get("message", "").strip(),
+            "severity": normalize_severity(extra.get("severity"),
+                                           extra.get("metadata")),
+            "message": extra.get("message", "").strip(),
             "file": r.get("path", ""),
             "line": r.get("start", {}).get("line", 1),
+            "end_line": (r.get("end") or {}).get(
+                "line", r.get("start", {}).get("line", 1)),
             "col": r.get("start", {}).get("col", 1),
-        })
+        }
+        # Limited, secret-masked evidence excerpt + transparent risk
+        # ranking, attached at the engine so every consumer (API,
+        # reports, SARIF, dashboard) sees the same values.
+        attach_evidence(finding, target)
+        attach_risk(finding)
+        findings.append(finding)
     return findings
 
 
@@ -262,6 +306,9 @@ def run_gitleaks(target, scope=None):
     findings = []
     for t in targets:
         findings.extend(_run_gitleaks_one(t))
+    for f in findings:
+        attach_evidence(f, target)
+        attach_risk(f)
     return findings
 
 
@@ -301,6 +348,7 @@ def _run_gitleaks_one(target):
             "message": f"Possible secret: {r.get('Description', r.get('RuleID', ''))}",
             "file": r.get("File", ""),
             "line": r.get("StartLine", 1),
+            "end_line": r.get("EndLine", r.get("StartLine", 1)),
             "col": r.get("StartColumn", 1),
         })
     return findings
@@ -318,19 +366,32 @@ def to_sarif(findings):
                 "name": f["rule_id"],
                 "shortDescription": {"text": f["message"][:200]},
             }
+        # SARIF levels are error/warning/note/none only: the BraimSec
+        # "medium" band exports as "warning" (never silently dropped).
+        level = f["severity"] if f["severity"] in (
+            "error", "warning", "note") else "warning"
+        region = {
+            "startLine": f["line"],
+            "startColumn": f.get("col", 1),
+        }
+        if f.get("end_line"):
+            region["endLine"] = f["end_line"]
+        if f.get("snippet"):
+            # Already secret-masked at extraction (scanner/evidence.py).
+            region["snippet"] = {"text": f["snippet"]}
         results.append({
             "ruleId": rule_id,
-            "level": f["severity"],
+            "level": level,
             "message": {"text": f["message"]},
             "locations": [{
                 "physicalLocation": {
                     "artifactLocation": {"uri": f["file"]},
-                    "region": {
-                        "startLine": f["line"],
-                        "startColumn": f["col"],
-                    },
+                    "region": region,
                 }
             }],
+            "properties": {"braimsec_severity": f["severity"],
+                           **({"braimsec_risk": f["risk"]}
+                              if isinstance(f.get("risk"), dict) else {})},
         })
 
     return {
@@ -357,7 +418,7 @@ def print_summary(findings):
     print(f"  {ENGINE_NAME} v{ENGINE_VERSION} — scan complete")
     print(f"{'=' * 50}")
     print(f"  Total findings: {len(findings)}")
-    for sev in ("error", "warning", "note"):
+    for sev in ("error", "warning", "medium", "note"):
         if sev in counts:
             print(f"    {sev}: {counts[sev]}")
     print(f"{'=' * 50}\n")
