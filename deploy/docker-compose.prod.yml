@@ -51,6 +51,10 @@ services:
       dockerfile: deploy/Dockerfile.prod
     user: "10001:10001"
     restart: unless-stopped
+    # Load guardrail on the 4GB host: a runaway request path gets
+    # OOM-killed inside its own container instead of taking the host
+    # (and every other service) down with it.
+    mem_limit: 1g
     depends_on:
       - redis
     env_file:
@@ -77,6 +81,9 @@ services:
       dockerfile: deploy/Dockerfile.prod
     user: "10001:10001"
     restart: unless-stopped
+    # Same guardrail, sized for concurrency=2 (engines themselves run
+    # in the separately capped sandbox containers via the runner).
+    mem_limit: 2g
     env_file:
       - .env
     working_dir: /app/api
