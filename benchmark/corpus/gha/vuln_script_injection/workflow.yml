@@ -1,0 +1,11 @@
+# VULN: attacker-controlled issue title interpolated directly into a
+# run: shell script (GitHub Actions script injection).
+name: benchmark-vuln
+on:
+  issues:
+    types: [opened]
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - run: 'echo "New issue: ${{ github.event.issue.title }}"'
