@@ -67,7 +67,7 @@ def test_oversized_zip_rejected_413(monkeypatch):
     monkeypatch.setattr(main, "enqueue_scan",
                         lambda *a, **k: pytest.fail("must not enqueue"))
     r = client.post("/api/scans", headers=HEADERS,
-                    files={"file": ("big.zip", _zip_bytes(),
+                    data={"permission_confirmed": "true"}, files={"file": ("big.zip", _zip_bytes(),
                                     "application/zip")})
     assert r.status_code == 413, r.text
 
@@ -76,7 +76,7 @@ def test_non_zip_rejected_400(monkeypatch):
     monkeypatch.setattr(main, "enqueue_scan",
                         lambda *a, **k: pytest.fail("must not enqueue"))
     r = client.post("/api/scans", headers=HEADERS,
-                    files={"file": ("evil.tar", b"not a zip",
+                    data={"permission_confirmed": "true"}, files={"file": ("evil.tar", b"not a zip",
                                     "application/x-tar")})
     assert r.status_code == 400, r.text
 
