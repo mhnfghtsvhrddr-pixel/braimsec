@@ -125,9 +125,12 @@ from sarif import SarifError, build_sarif, validate_sarif  # noqa: E402
 from scan_badge import build_badge_svg  # noqa: E402
 import certificates as certmod  # noqa: E402
 import analytics as analyticsmod  # noqa: E402
+import kpi as kpimod  # noqa: E402
 import dashboard_auth as dashauthmod  # noqa: E402
 import finding_detail as findingdetail  # noqa: E402
-from builder import ReportError, build_report, compliance_map, lookup_compliance  # noqa: E402
+from builder import (  # noqa: E402
+    ReportError, build_report, compliance_map, finding_fingerprint,
+    lookup_compliance)
 from pdf import render_pdf  # noqa: E402
 from executive import build_executive_report  # noqa: E402
 from executive_pdf import render_executive_pdf  # noqa: E402
@@ -346,7 +349,10 @@ async def api_key_gate(request: Request, call_next):
         request.state.project_id = None
         return await call_next(request)
     # A valid dashboard session may read the summary without any API key.
-    if (path == "/api/analytics/summary" and request.method == "GET"
+    if (((path == "/api/analytics/summary" and request.method == "GET")
+            or (path == "/api/analytics/kpi" and request.method == "GET")
+            or (path == "/api/analytics/kpi/goals"
+                and request.method == "POST"))
             and analyticsmod.verify_session(
                 request.headers.get("x-analytics-session", ""))):
         request.state.org_id = OWNER_ORG_ID
@@ -1411,6 +1417,42 @@ def security_findings(request: Request, scan_id: str | None = None,
             " LEFT JOIN finding_triage t ON t.finding_id=f.id"
             f" WHERE f.scan_id IN ({marks})",
             scan_ids).fetchall()]
+    # Post-fix verification per finding: compare each selected scan with
+    # the previous done scan of the same (project, target) finished
+    # before it. No baseline -> not_verified (never claimed fixed).
+    ver_status = {}
+    ver_counts = {"new": 0, "persisting": 0, "fixed": 0,
+                  "not_verified": 0}
+    for sid in scan_ids:
+        srow = db.execute(
+            "SELECT project_id, target_name, finished_at FROM scans"
+            " WHERE id=?", (sid,)).fetchone()
+        base = None
+        if srow is not None and srow["finished_at"]:
+            base = db.execute(
+                "SELECT id FROM scans WHERE org_id=? AND target_name=?"
+                " AND status='done' AND id!=? AND project_id IS ?"
+                " AND finished_at < ?"
+                " ORDER BY finished_at DESC LIMIT 1",
+                (request.state.org_id, srow["target_name"], sid,
+                 srow["project_id"], srow["finished_at"])).fetchone()
+        cur_rows = [r for r in rows if r["scan_id"] == sid]
+        if base is None:
+            for r in cur_rows:
+                ver_status[r["id"]] = "not_verified"
+            ver_counts["not_verified"] += len(cur_rows)
+            continue
+        prev_fps = {finding_fingerprint(dict(r)) for r in db.execute(
+            "SELECT tool, rule_id, file, message FROM findings"
+            " WHERE scan_id=?", (base["id"],)).fetchall()}
+        cur_fps = set()
+        for r in cur_rows:
+            fp = finding_fingerprint(r)
+            cur_fps.add(fp)
+            st = "persisting" if fp in prev_fps else "new"
+            ver_status[r["id"]] = st
+            ver_counts[st] += 1
+        ver_counts["fixed"] += len(prev_fps - cur_fps)
     db.close()
 
     by_severity = {sev: 0 for sev in findingdetail.SEVERITIES_FOLDED}
@@ -1419,6 +1461,10 @@ def security_findings(request: Request, scan_id: str | None = None,
     enriched = []
     for r in rows:
         f = findingdetail.enrich_finding(r)
+        f["verification_status"] = ver_status.get(r["id"],
+                                                  "not_verified")
+        comp = lookup_compliance(r.get("rule_id"), r.get("tool"))
+        f["reference_mapping"] = comp or {"unmapped": True}
         by_severity[f["severity_folded"]] += 1
         st = f.get("triage_status") or "open"
         if st in by_triage:
@@ -1449,6 +1495,7 @@ def security_findings(request: Request, scan_id: str | None = None,
             "by_severity": by_severity,
             "by_triage": by_triage,
             "open_by_severity": open_by_severity,
+            "verification": ver_counts,
         },
         "findings": filtered,
     }
@@ -5097,6 +5144,37 @@ def analytics_summary(request: Request):
     return analyticsmod.summary()
 
 
+@app.get("/api/analytics/kpi")
+@limiter.limit("30/minute")
+def analytics_kpi(request: Request, month: str = ""):
+    """Monthly KPI numbers (master key or dashboard session)."""
+    if getattr(request.state, "actor", "") != "owner":
+        raise HTTPException(
+            403, "KPI dashboard requires the platform owner key")
+    try:
+        return kpimod.monthly_kpis(month or None)
+    except ValueError:
+        raise HTTPException(400, "month must be YYYY-MM")
+
+
+@app.post("/api/analytics/kpi/goals")
+@limiter.limit("10/minute")
+async def analytics_kpi_goals(request: Request):
+    """Edit initial KPI goals (master key or dashboard session)."""
+    if getattr(request.state, "actor", "") != "owner":
+        raise HTTPException(
+            403, "KPI goals require the platform owner key")
+    raw = await request.body()
+    if len(raw) > 2048:
+        raise HTTPException(413, "Payload too large")
+    try:
+        body = json.loads(raw or b"{}")
+        goals = kpimod.set_goals(body.get("goals") or {})
+    except (ValueError, TypeError) as e:
+        raise HTTPException(400, str(e))
+    return {"goals": goals}
+
+
 @app.get("/analytics", response_class=HTMLResponse)
 @limiter.limit("30/minute")
 def analytics_dashboard(request: Request):
@@ -5256,12 +5334,18 @@ def scan_report_pdf(request: Request, scan_id: str):
         " ai_verdict, ai_confidence, ai_explanation,"
         " fix_diff, fix_explanation, fix_confidence, fix_caveats"
         " FROM findings WHERE scan_id=?", (scan_id,)).fetchall()]
+    # Baseline = latest done scan of the same project+target finished
+    # BEFORE this one (never a newer scan: verification compares past ->
+    # present, and a future baseline would invert fixed/new).
     prev_row = db.execute(
         "SELECT id, finished_at, total_findings FROM scans"
         " WHERE org_id=? AND target_name=? AND status='done' AND id!=?"
+        " AND project_id IS ? AND finished_at < ?"
         " ORDER BY finished_at DESC LIMIT 1",
-        (request.state.org_id, scan["target_name"], scan_id)).fetchone()
+        (request.state.org_id, scan["target_name"], scan_id,
+         scan.get("project_id"), scan.get("finished_at"))).fetchone()
     prev = None
+    prev_findings = None
     if prev_row:
         prev = dict(prev_row)
         pc = db.execute(
@@ -5278,13 +5362,18 @@ def scan_report_pdf(request: Request, scan_id: str):
         prev["grade"] = ("A" if perr == 0 else "B" if perr <= 2
                          else "C" if perr <= 5 else "D" if perr <= 10
                          else "F")
+        prev_findings = [dict(r) for r in db.execute(
+            "SELECT id, tool, rule_id, severity, message, file, line, col"
+            " FROM findings WHERE scan_id=?",
+            (prev["scan_id"],)).fetchall()]
     db.close()
 
     generated_at = datetime.now(timezone.utc).isoformat()
     try:
         report = build_report(scan, findings, prev=prev,
                               target_dir=scan.get("target_dir"),
-                              generated_at=generated_at)
+                              generated_at=generated_at,
+                              prev_findings=prev_findings)
         pdf = render_pdf(report)
     except ReportError as e:
         raise HTTPException(500, f"report refused: {e}")
