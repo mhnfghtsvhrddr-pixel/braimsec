@@ -637,6 +637,90 @@
       "label": "safe",
       "category": "gha_script_injection",
       "sink_line": null
+    },
+    {
+      "file": "k8s/vuln_privileged/deployment.yaml",
+      "language": "kubernetes",
+      "label": "vulnerable",
+      "category": "k8s_privileged",
+      "sink_line": 24
+    },
+    {
+      "file": "k8s/safe_privileged/deployment.yaml",
+      "language": "kubernetes",
+      "label": "safe",
+      "category": "k8s_privileged",
+      "sink_line": null
+    },
+    {
+      "file": "k8s/vuln_host_network/deployment.yaml",
+      "language": "kubernetes",
+      "label": "vulnerable",
+      "category": "k8s_host_network",
+      "sink_line": 15
+    },
+    {
+      "file": "k8s/safe_host_network/deployment.yaml",
+      "language": "kubernetes",
+      "label": "safe",
+      "category": "k8s_host_network",
+      "sink_line": null
+    },
+    {
+      "file": "k8s/vuln_run_as_root/deployment.yaml",
+      "language": "kubernetes",
+      "label": "vulnerable",
+      "category": "k8s_run_as_root",
+      "sink_line": 21
+    },
+    {
+      "file": "k8s/safe_run_as_root/deployment.yaml",
+      "language": "kubernetes",
+      "label": "safe",
+      "category": "k8s_run_as_root",
+      "sink_line": null
+    },
+    {
+      "file": "k8s/vuln_secret_in_env/deployment.yaml",
+      "language": "kubernetes",
+      "label": "vulnerable",
+      "category": "k8s_secret_in_env",
+      "sink_line": 36
+    },
+    {
+      "file": "k8s/safe_secret_in_env/deployment.yaml",
+      "language": "kubernetes",
+      "label": "safe",
+      "category": "k8s_secret_in_env",
+      "sink_line": null
+    },
+    {
+      "file": "k8s/vuln_latest_tag/deployment.yaml",
+      "language": "kubernetes",
+      "label": "vulnerable",
+      "category": "k8s_latest_tag",
+      "sink_line": 17
+    },
+    {
+      "file": "k8s/safe_latest_tag/deployment.yaml",
+      "language": "kubernetes",
+      "label": "safe",
+      "category": "k8s_latest_tag",
+      "sink_line": null
+    },
+    {
+      "file": "k8s/vuln_no_resource_limits/deployment.yaml",
+      "language": "kubernetes",
+      "label": "vulnerable",
+      "category": "k8s_no_resource_limits",
+      "sink_line": 16
+    },
+    {
+      "file": "k8s/safe_no_resource_limits/deployment.yaml",
+      "language": "kubernetes",
+      "label": "safe",
+      "category": "k8s_no_resource_limits",
+      "sink_line": null
     }
   ]
 }
