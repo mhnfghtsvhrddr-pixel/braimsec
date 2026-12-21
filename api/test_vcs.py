@@ -878,3 +878,112 @@ def test_evaluate_ignores_non_vcs_scans(ctx):
     db.close()
     assert vcs.evaluate_vcs_alerts(s)["reason"] == "not a vcs scan"
     assert vcs.evaluate_vcs_alerts("nope")["reason"] == "not a vcs scan"
+
+
+# ---------------------------------------------------------------------------
+# Regression 2026-12-21: VCS clones must land under HOST_DATA_DIR/uploads
+# (the only tree the scan-runner mounts); under SCAN_ROOT
+# ($HOST_DATA_DIR/scans) every push scan failed with runner HTTP 400
+# "target_dir outside uploads dir". Plus vcs.failed alert throttling:
+# 16 identical failure emails landed within minutes.
+# ---------------------------------------------------------------------------
+
+def test_vcs_clone_lands_under_uploads_and_runner_accepts(
+        ctx, _mock_engines, monkeypatch, tmp_path):
+    import importlib.util
+    host = tmp_path / "data" / "braimsec"
+    host.mkdir(parents=True)
+    monkeypatch.setenv("HOST_DATA_DIR", str(host))
+    captured = {}
+
+    def fake_clone(repo_url, branch, sha, dest_dir, timeout=300):
+        captured["dest"] = dest_dir
+        os.makedirs(dest_dir, exist_ok=True)
+        with open(os.path.join(dest_dir, "app.py"), "w") as f:
+            f.write("x = 1\n")
+        return sha
+
+    monkeypatch.setattr(vcs, "clone_repo", fake_clone)
+    db = get_db()
+    rid, _, _ = _mk_repo(db, ctx["org"])
+    db.close()
+    try:
+        out = vcs._ingest_vcs_push(rid, "9" * 40)
+        assert out["ingested"] is True, out
+        dest = captured["dest"]
+        uploads = os.path.join(str(host), "uploads")
+        assert os.path.commonpath([dest, uploads]) == uploads, dest
+        assert os.path.join("vcs", rid) in dest
+        # The runner's own validator must accept exactly this path...
+        spec = importlib.util.spec_from_file_location(
+            "braimsec_runner_under_test",
+            os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "..", "runner", "runner.py"))
+        runner_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runner_mod)
+        monkeypatch.setattr(runner_mod, "UPLOADS_DIR", uploads)
+        os.makedirs(dest, exist_ok=True)  # cleanup deleted it post-scan
+        assert runner_mod.validate_target(dest) == os.path.realpath(dest)
+        # ...while the old SCAN_ROOT layout and traversals stay rejected.
+        old_layout = os.path.join(str(host), "scans", "vcs", rid, "src")
+        os.makedirs(old_layout, exist_ok=True)
+        with pytest.raises(ValueError, match="outside uploads"):
+            runner_mod.validate_target(old_layout)
+        with pytest.raises(ValueError, match="outside uploads"):
+            runner_mod.validate_target(
+                os.path.join(uploads, "..", "scans", "vcs", rid, "src"))
+    finally:
+        db = get_db()
+        db.execute("DELETE FROM notifications WHERE vcs_repo_id=?", (rid,))
+        db.execute("DELETE FROM scans WHERE vcs_repo_id=?", (rid,))
+        db.execute("DELETE FROM vcs_repos WHERE id=?", (rid,))
+        db.commit()
+        db.close()
+
+
+def test_vcs_failed_alert_throttles_identical_repeats(ctx, monkeypatch):
+    captured = []
+    monkeypatch.setattr(
+        vcs, "send_alert",
+        lambda url, payload, org_id=None: captured.append(payload) or (True, 1, 200, None))
+    db = get_db()
+    rid, _, _ = _mk_repo(db, ctx["org"])
+    db.close()
+    scan_ids = []
+    try:
+        def failed_scan(error):
+            sid = "vscan_thr_" + _uid()
+            scan_ids.append(sid)
+            db = get_db()
+            db.execute(
+                "INSERT INTO scans (id, org_id, target_name, status,"
+                " created_at, target_dir, error, vcs_repo_id)"
+                " VALUES (?,?,?,?,?,?,?,?)",
+                (sid, ctx["org"], "api", "failed",
+                 "2026-12-21T00:00:00+00:00", "/x", error, rid))
+            db.execute("UPDATE vcs_repos SET last_scan_id=? WHERE id=?",
+                       (sid, rid))
+            db.commit()
+            db.close()
+            return sid
+
+        err = "runner rejected the scan (HTTP 400): target_dir outside uploads dir"
+        out1 = vcs.evaluate_vcs_alerts(failed_scan(err))
+        assert out1["alerted"] is True and len(captured) == 1
+        # Identical repeat (the 16-email burst): suppressed.
+        out2 = vcs.evaluate_vcs_alerts(failed_scan(err))
+        assert out2["alerted"] is False
+        assert "throttled" in out2["reason"] and len(captured) == 1
+        # A different failure for the same repo still alerts at once.
+        out3 = vcs.evaluate_vcs_alerts(failed_scan("clone timed out"))
+        assert out3["alerted"] is True and len(captured) == 2
+    finally:
+        db = get_db()
+        db.execute("DELETE FROM notifications WHERE vcs_repo_id=?", (rid,))
+        db.execute("DELETE FROM owner_alert_throttle"
+                   " WHERE event LIKE ?", (f"vcs.failed:{rid}:%",))
+        for sid in scan_ids:
+            db.execute("DELETE FROM scans WHERE id=?", (sid,))
+        db.execute("DELETE FROM vcs_repos WHERE id=?", (rid,))
+        db.commit()
+        db.close()
