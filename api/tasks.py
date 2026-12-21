@@ -212,7 +212,22 @@ def _deliver_webhook(scan_id: str) -> None:
         "error": row["error"],
     }
     body = json.dumps(payload, separators=(",", ":")).encode()
-    sig = hmac.new(row["webhook_secret"].encode(), body,
+    # Stored Fernet-encrypted (enc:v1:); legacy plaintext rows pass
+    # through until the startup migration rewrites them. A value that
+    # fails to decrypt (tampered / wrong master key) fails closed:
+    # never send unsigned or sign with garbage.
+    from secret_crypto import decrypt_at_rest
+    try:
+        raw_secret = decrypt_at_rest(row["webhook_secret"] or "")
+    except Exception:  # noqa: BLE001
+        log.error("webhook secret for scan %s cannot be decrypted; "
+                  "not sending", scan_id)
+        return
+    if not raw_secret:
+        log.error("webhook for scan %s has no signing secret; not sending",
+                  scan_id)
+        return
+    sig = hmac.new(raw_secret.encode(), body,
                    hashlib.sha256).hexdigest()
     headers = {"Content-Type": "application/json",
                "X-BraimSec-Event": event,
