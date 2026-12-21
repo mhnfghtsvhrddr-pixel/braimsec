@@ -54,8 +54,8 @@ def _no_sleep(monkeypatch):
 def ctx():
     ensure_owner_org()
     uid = os.urandom(4).hex()
-    org = create_org(f"SlackCo_{uid}", plan="free")
-    other = create_org(f"SlackOther_{uid}", plan="free")
+    org = create_org(f"SlackCo_{uid}", plan="advanced")  # catalog feature gate
+    other = create_org(f"SlackOther_{uid}", plan="advanced")  # catalog feature gate
     admin = provision_key(org, "s-admin", actor="owner", role="admin")
     member = provision_key(org, "s-member", actor="owner", role="member")
     viewer = provision_key(org, "s-viewer", actor="owner", role="viewer")
