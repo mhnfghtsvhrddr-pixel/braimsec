@@ -69,7 +69,7 @@ def test_scan_lifecycle_audited(orgs, tmp_path, _mock_engines):
     headers = {"x-api-key": orgs["key_a"]}
     with TestClient(main.app) as c:
         r = c.post("/api/scans", headers=headers,
-                   data={"target_path": _target(tmp_path)})
+                   data={"permission_confirmed": "true", "target_path": _target(tmp_path)})
         assert r.status_code == 200, r.text
         scan_id = r.json()["scan_id"]
         # Inline worker runs before TestClient returns: completed is logged.
@@ -94,7 +94,7 @@ def test_failed_scan_audited(orgs, tmp_path, _mock_engines, monkeypatch):
     headers = {"x-api-key": orgs["key_a"]}
     with TestClient(main.app) as c:
         r = c.post("/api/scans", headers=headers,
-                   data={"target_path": _target(tmp_path)})
+                   data={"permission_confirmed": "true", "target_path": _target(tmp_path)})
         assert r.status_code == 200, r.text
         log = c.get("/api/audit-log", headers=headers).json()
     actions = [e["action"] for e in log]
@@ -108,7 +108,7 @@ def test_audit_log_is_org_isolated(orgs, tmp_path, _mock_engines):
     ha = {"x-api-key": orgs["key_a"]}
     hb = {"x-api-key": orgs["key_b"]}
     with TestClient(main.app) as c:
-        r = c.post("/api/scans", headers=ha, data={"target_path": _target(tmp_path)})
+        r = c.post("/api/scans", headers=ha, data={"permission_confirmed": "true", "target_path": _target(tmp_path)})
         assert r.status_code == 200, r.text
         log_b = c.get("/api/audit-log", headers=hb).json()
         log_a = c.get("/api/audit-log", headers=ha).json()
@@ -121,7 +121,7 @@ def test_audit_log_is_org_isolated(orgs, tmp_path, _mock_engines):
 def test_audit_log_action_filter(orgs, tmp_path, _mock_engines):
     headers = {"x-api-key": orgs["key_a"]}
     with TestClient(main.app) as c:
-        c.post("/api/scans", headers=headers, data={"target_path": _target(tmp_path)})
+        c.post("/api/scans", headers=headers, data={"permission_confirmed": "true", "target_path": _target(tmp_path)})
         only = c.get("/api/audit-log", headers=headers,
                      params={"action": "scan.created"}).json()
     assert only and all(e["action"] == "scan.created" for e in only)
@@ -154,7 +154,7 @@ def test_master_key_actor_is_owner(orgs, tmp_path, _mock_engines):
     headers = {"x-api-key": "test-key-123"}
     with TestClient(main.app) as c:
         r = c.post("/api/scans", headers=headers,
-                   data={"target_path": _target(tmp_path)})
+                   data={"permission_confirmed": "true", "target_path": _target(tmp_path)})
         assert r.status_code == 200, r.text
         log = c.get("/api/audit-log", headers=headers,
                     params={"action": "scan.created"}).json()
