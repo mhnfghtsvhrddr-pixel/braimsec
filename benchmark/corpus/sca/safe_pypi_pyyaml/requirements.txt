@@ -1,0 +1,3 @@
+# SAFE: PyYAML 6.0.2, patched release with no known OSV advisories
+# at corpus creation time.
+PyYAML==6.0.2
