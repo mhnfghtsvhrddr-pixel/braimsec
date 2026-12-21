@@ -791,6 +791,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ if(_resetToken || _inviteTok
         <option value="uptime.recovered" data-i18n="sched.ev_up">🟢 عودة الموقع</option>
         <option value="uptime.slow" data-i18n="sched.ev_slow">🟡 بطء الاستجابة</option>
         <option value="uptime.fast" data-i18n="sched.ev_fast">🟢 تحسّن الاستجابة</option>
+        <option value="dependency.vuln" data-i18n="sched.ev_dep">🧩 ثغرة تبعيات</option>
       </select>
       <select id="notif-f-status" onchange="loadNotifications()" data-i18n-aria="sched.f_status">
         <option value="" data-i18n="sched.st_all">كل الحالات</option>
@@ -1512,6 +1513,9 @@ const I18N = {
   "secr.location": "الملف والسطر والعمود",
   "secr.target": "الهدف",
   "secr.message": "الرسالة",
+  "secr.risk": "درجة المخاطر السياقية",
+  "secr.risk_why": "لماذا هذه المرتبة؟ (عوامل شفافة)",
+  "secr.evidence": "الدليل (مقتطف محدود، الأسرار مقنّعة قبل التخزين)",
   "secr.ai_verdict": "حكم الذكاء الاصطناعي",
   "secr.triage_status": "حالة الفرز",
   "secr.rescan": "🔁 إعادة الفحص بعد الإصلاح",
@@ -1623,6 +1627,7 @@ const I18N = {
   "sched.ev_up": "🟢 عودة الموقع",
   "sched.ev_slow": "🟡 بطء الاستجابة",
   "sched.ev_fast": "🟢 تحسّن الاستجابة",
+  "sched.ev_dep": "🧩 ثغرة تبعيات",
   "sched.f_status": "فلتر الحالة",
   "sched.st_all": "كل الحالات",
   "sched.st_sent": "أُرسل",
@@ -2374,6 +2379,9 @@ const I18N = {
   "secr.location": "File, line and column",
   "secr.target": "Target",
   "secr.message": "Message",
+  "secr.risk": "Contextual risk score",
+  "secr.risk_why": "Why this rank? (transparent factors)",
+  "secr.evidence": "Evidence (limited excerpt, secrets masked before storage)",
   "secr.ai_verdict": "AI verdict",
   "secr.triage_status": "Triage status",
   "secr.rescan": "🔁 Rescan after fixing",
@@ -2485,6 +2493,7 @@ const I18N = {
   "sched.ev_up": "🟢 Site recovered",
   "sched.ev_slow": "🟡 Slow response",
   "sched.ev_fast": "🟢 Response improved",
+  "sched.ev_dep": "🧩 Dependency vulnerability",
   "sched.f_status": "Status filter",
   "sched.st_all": "All statuses",
   "sched.st_sent": "Sent",
@@ -3209,6 +3218,17 @@ function showView(name) {
   if (name === "seccerts") loadSecCerts();
 }
 
+/* رجوع OAuth من GitHub/GitLab: افتح تبويب المستودعات مباشرة حتى
+   يشوف المستخدم حالة الربط ويختار المستودعات، ونظّف الرابط. */
+document.addEventListener("DOMContentLoaded", () => {
+  const vcsConnected = new URLSearchParams(location.search)
+    .get("vcs_connected");
+  if (vcsConnected === "github" || vcsConnected === "gitlab") {
+    history.replaceState(null, "", location.pathname);
+    showView("vcs");
+  }
+});
+
 
 /* ---------- لوحة التحكم الأمنية ---------- */
 const SEC_SEVS = ["critical", "high", "medium", "low"];
@@ -3582,7 +3602,13 @@ async function loadSecFindings() {
       `</p></div>`;
     return;
   }
-  list.innerHTML = findings.map(renderSecFinding).join("");
+  // Contextual risk ranking: highest risk first (score computed by
+  // scanner/risk.py, factors shown per finding). Findings without a
+  // risk score keep their relative order at the end.
+  const riskScore = f => (f.risk && typeof f.risk.score === "number")
+    ? f.risk.score : -1;
+  const ordered = [...findings].sort((a, b) => riskScore(b) - riskScore(a));
+  list.innerHTML = ordered.map(renderSecFinding).join("");
 }
 
 function secPick(obj, arKey, enKey) {
@@ -3625,6 +3651,17 @@ function renderSecFinding(f) {
     `<div><span class="sec-k">${t("secr.dep_advisory")}:</span> <code dir="ltr">${esc(dep.cve || dep.advisory_id || "—")}</code></div></div>` : "";
   const secretHtml = f.secret ? `<div class="notice">🔐 <b>${t("secr.secret_note")}</b> — ` +
     `${esc(secPick(f.secret, "note_ar", "note_en"))}</div>` : "";
+  const risk = (f.risk && typeof f.risk.score === "number") ? f.risk : null;
+  const riskChip = risk
+    ? `<span class="triage" title="${esc(t("secr.risk"))}">${t("secr.risk")}: ${risk.score}/100</span>` : "";
+  const riskHtml = risk ? `<h4>${t("secr.risk_why")}</h4><ul class="sec-steps">` +
+    (risk.factors || []).map(x =>
+      `<li>${esc(secPick(x, "explanation_ar", "explanation_en"))} ` +
+      `<span dir="ltr">(${Number(x.points) >= 0 ? "+" : ""}${esc(String(x.points))})</span></li>`).join("") +
+    `</ul>` : "";
+  const ev = f.evidence || (f.snippet ? { snippet: f.snippet } : null);
+  const evidenceHtml = (ev && ev.snippet)
+    ? `<h4>${t("secr.evidence")}</h4><pre class="diff sec-diff" dir="ltr">${esc(ev.snippet)}</pre>` : "";
   const fid = Number(f.id) || 0;
   const noKey = !getKey();
   const ai = f.ai_verdict
@@ -3648,6 +3685,7 @@ function renderSecFinding(f) {
     (f.target_name ? `<span class="sec-f-rule">${esc(f.target_name)}</span>` : "") +
     `<span class="triage t-${esc(tri)}">${esc(t("secr.tri_" + tri) === "secr.tri_" + tri ? tri : t("secr.tri_" + tri))}</span>` +
     `<span class="triage">${esc(t("secr.ver_" + ver) === "secr.ver_" + ver ? ver : t("secr.ver_" + ver))}</span>` +
+    riskChip +
     `</summary><div class="sec-f-body">` +
     `<div class="sec-f-meta">` +
     `<div><span class="sec-k">${t("secr.tool_rule")}:</span> <code dir="ltr">${esc(f.tool || "—")} / ${esc(f.rule_id || "—")}</code></div>` +
@@ -3658,6 +3696,7 @@ function renderSecFinding(f) {
     `<div><span class="sec-k">${t("secr.reference")}:</span> <span dir="ltr">${esc(refTxt || "—")}</span></div>` +
     ai + `</div>` +
     (f.message ? `<h4>${t("secr.message")}</h4><p>${esc(f.message)}</p>` : "") +
+    riskHtml + evidenceHtml +
     depHtml + secretHtml +
     `<h4>${t("secr.cause")}${secSrcChip((f.cause || {}).source)}</h4>` +
     (cause ? `<p>${esc(cause)}</p>` : `<p class="sec-none">${t("secr.cause_none")}</p>`) +
@@ -4803,7 +4842,8 @@ async function loadNotifications() {
     "vcs.alert": t("sched.ev_vcs_new"), "vcs.failed": t("sched.ev_vcs_fail"),
     "cert.expiry": t("sched.ev_cert"),
     "uptime.down": t("sched.ev_down"), "uptime.recovered": t("sched.ev_up"),
-    "uptime.slow": t("sched.ev_slow"), "uptime.fast": t("sched.ev_fast") };
+    "uptime.slow": t("sched.ev_slow"), "uptime.fast": t("sched.ev_fast"),
+    "dependency.vuln": t("sched.ev_dep") };
   const chAr = { "webhook": t("sched.ch_webhook"), "email": t("sched.ch_email"),
     "telegram": t("sched.ch_tg"), "slack": t("sched.ch_slack"), "teams": t("sched.ch_teams") };
   const stBadge = s => s === "sent" ? `<span class="badge b-done">${t("sched.st_sent")}</span>`
