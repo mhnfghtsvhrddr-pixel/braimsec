@@ -321,6 +321,27 @@ def complete(provider: str, code: str, state: str) -> dict:
 # Remote repo listing + selection (creates repos, installs webhooks)
 # ---------------------------------------------------------------------------
 
+def _list_all_pages(base_url: str, provider: str, token: str) -> list:
+    """Fetch every page of a provider list endpoint (100/page).
+
+    Both GitHub and GitLab paginate with ``?page=N``; stopping at page
+    1 silently hid every repo past the first 100 from the picker.
+    Capped at 20 pages (2000 repos) so a huge account cannot hang the
+    dashboard request forever.
+    """
+    out: list = []
+    sep = "&" if "?" in base_url else "?"
+    for page in range(1, 21):
+        raw = _http_json("GET", f"{base_url}{sep}page={page}",
+                         provider, token=token)
+        if not isinstance(raw, list) or not raw:
+            break
+        out.extend(raw)
+        if len(raw) < 100:
+            break
+    return out
+
+
 def list_remote_repos(org_id: str, provider: str) -> list[dict]:
     """Repos visible to the connected account, normalized for the UI."""
     provider = _check_provider(provider)
@@ -329,12 +350,10 @@ def list_remote_repos(org_id: str, provider: str) -> list[dict]:
         raise OAuthError(f"{provider} account is not connected",
                          status=409)
     if provider == "github":
-        raw = _http_json(
-            "GET",
+        raw = _list_all_pages(
             "https://api.github.com/user/repos?per_page=100"
             "&affiliation=owner,collaborator,organization_member"
-            "&sort=updated",
-            provider, token=token)
+            "&sort=updated", provider, token)
         repos = [{
             "provider_repo_id": str(r.get("id") or ""),
             "full_name": r.get("full_name") or "",
@@ -343,11 +362,9 @@ def list_remote_repos(org_id: str, provider: str) -> list[dict]:
             "private": bool(r.get("private")),
         } for r in (raw or []) if isinstance(r, dict)]
     else:
-        raw = _http_json(
-            "GET",
+        raw = _list_all_pages(
             "https://gitlab.com/api/v4/projects?membership=true"
-            "&per_page=100&order_by=last_activity_at",
-            provider, token=token)
+            "&per_page=100&order_by=last_activity_at", provider, token)
         repos = [{
             "provider_repo_id": str(r.get("id") or ""),
             "full_name": r.get("path_with_namespace") or "",
@@ -455,7 +472,7 @@ def select_repos(org_id: str, provider: str, provider_repo_ids: list,
         db = get_db()
         try:
             existing = db.execute(
-                "SELECT id FROM vcs_repos WHERE org_id=? AND repo_url=?",
+                "SELECT * FROM vcs_repos WHERE org_id=? AND repo_url=?",
                 (org_id, repo_url)).fetchone()
             if existing:
                 # Re-link: rotate the secret so the auto-installed
@@ -487,13 +504,29 @@ def select_repos(org_id: str, provider: str, provider_repo_ids: list,
             hook_id = install_webhook(provider, token, remote,
                                       receiver_url, secret)
         except OAuthError as e:
-            if not existing:
-                db = get_db()
-                try:
+            db = get_db()
+            try:
+                if not existing:
                     db.execute("DELETE FROM vcs_repos WHERE id=?", (rid,))
-                    db.commit()
-                finally:
-                    db.close()
+                else:
+                    # Restore the pre-relink row verbatim: the secret
+                    # was already rotated above, and leaving the new
+                    # hash/enc in place would break the repo's existing
+                    # (manual) webhook, which still signs with the old
+                    # secret.
+                    old = dict(existing)
+                    db.execute(
+                        "UPDATE vcs_repos SET provider=?, full_name=?,"
+                        " branch=?, webhook_secret_hash=?,"
+                        " webhook_secret_enc=?, connection_id=?,"
+                        " provider_repo_id=?, enabled=? WHERE id=?",
+                        (old["provider"], old["full_name"], old["branch"],
+                         old["webhook_secret_hash"],
+                         old["webhook_secret_enc"], old["connection_id"],
+                         old["provider_repo_id"], old["enabled"], rid))
+                db.commit()
+            finally:
+                db.close()
             results.append({"full_name": remote["full_name"],
                             "status": "error", "error": str(e)})
             continue
