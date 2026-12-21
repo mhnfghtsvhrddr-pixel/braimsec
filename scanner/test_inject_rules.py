@@ -70,6 +70,15 @@ EXPECTED_IDS = [
     "braimsec.inject.deserialization",
     "braimsec.inject.js-code-eval",
     "braimsec.inject.js-dom-xss",
+    "braimsec.inject.js-path-traversal",
+    "braimsec.inject.js-prototype-pollution",
+    "braimsec.inject.js-sqli",
+    "braimsec.inject.js-ssrf",
+    "braimsec.inject.js-weak-random",
+    "braimsec.inject.js-xss-response",
+    "braimsec.inject.py-open-redirect",
+    "braimsec.inject.py-weak-random",
+    "braimsec.inject.py-xss-response",
     "braimsec.inject.python-code-eval",
     "braimsec.inject.sqli",
     "braimsec.inject.xss-render-template-string",
@@ -77,14 +86,18 @@ EXPECTED_IDS = [
     "braimsec.inject.xxe-unsafe-parser",
 ]
 
-TAINT_IDS = [i for i in EXPECTED_IDS if i != "braimsec.inject.xxe-unsafe-parser"]
+_PATTERN_IDS = {"braimsec.inject.xxe-unsafe-parser",
+                "braimsec.inject.py-weak-random",
+                "braimsec.inject.js-weak-random",
+                "braimsec.inject.js-prototype-pollution"}
+TAINT_IDS = [i for i in EXPECTED_IDS if i not in _PATTERN_IDS]
 
 
-def test_pack_has_ten_inject_rules():
+def test_pack_has_nineteen_inject_rules():
     with open(RULES) as f:
         pack = yaml.safe_load(f)
     rules = pack["rules"]
-    assert len(rules) == 10
+    assert len(rules) == 19
     assert sorted(r["id"] for r in rules) == EXPECTED_IDS
 
 
@@ -99,8 +112,14 @@ def test_taint_rules_are_taint_mode_and_python_or_js():
               "braimsec.inject.deserialization", "braimsec.inject.sqli",
               "braimsec.inject.python-code-eval",
               "braimsec.inject.csv-formula-injection",
-              "braimsec.inject.xss-render-template-string"}
-    js_ids = {"braimsec.inject.js-code-eval", "braimsec.inject.js-dom-xss"}
+              "braimsec.inject.xss-render-template-string",
+              "braimsec.inject.py-xss-response",
+              "braimsec.inject.py-open-redirect"}
+    js_ids = {"braimsec.inject.js-code-eval", "braimsec.inject.js-dom-xss",
+              "braimsec.inject.js-xss-response",
+              "braimsec.inject.js-path-traversal",
+    "braimsec.inject.js-prototype-pollution",
+              "braimsec.inject.js-sqli", "braimsec.inject.js-ssrf"}
     for rid in py_ids:
         assert "python" in by_id[rid]["languages"], rid
     for rid in js_ids:
@@ -148,6 +167,38 @@ VULN = {
                  "    return str(eval(expr))\n"
                  "def run():\n"
                  "    exec(request.form['code'])\n"),
+    "jsxss.js": ("function h(req, res) {\n"
+                 "    res.send('<h1>' + req.query.name + '</h1>');\n"
+                 "}\n"),
+    "jspath.js": ("const fs = require('fs');\n"
+                  "function h(req, res) {\n"
+                  "    res.send(fs.readFileSync('/data/' + req.query.f, 'utf8'));\n"
+                  "}\n"),
+    "jssqli.js": ("function h(req, res) {\n"
+                  "    db.query(\"SELECT * FROM t WHERE n='\" + req.query.n + \"'\");\n"
+                  "}\n"),
+    "jsssrf.js": ("async function h(req, res) {\n"
+                  "    const r = await fetch(req.query.url);\n"
+                  "    res.send(await r.text());\n"
+                  "}\n"),
+    "pyxss.py": ("from flask import request\n"
+                 "def f():\n"
+                 "    return '<h1>' + request.args.get('n', '') + '</h1>'\n"),
+    "weakrand.py": ("import random\n"
+                    "def make_token():\n"
+                    "    return str(random.randint(100000, 999999))\n"),
+    "weakrand.js": ("function makeToken() {\n"
+                    "    return String(Math.floor(Math.random() * 900000));\n"
+                    "}\n"),
+    "redirect.py": ("from flask import redirect, request\n"
+                    "def login():\n"
+                    "    return redirect(request.args.get('next', '/'))\n"),
+    "proto.js": ("function merge(target, source) {\n"
+                 "    for (const key of Object.keys(source)) {\n"
+                 "        target[key] = source[key];\n"
+                 "    }\n"
+                 "    return target;\n"
+                 "}\n"),
     # record cells written raw: dict reads flow into writerow unguarded
     "csvfmt.py": ("import csv, io, json\n"
                   "def export(findings, events):\n"
@@ -196,6 +247,57 @@ SAFE = {
                       "    a = eval('1+2')\n"
                       "    b = ast.literal_eval(request.args.get('e'))\n"
                       "    return (a, b)\n"),
+    # escaped / confined / allowlisted / parameterized counterparts of
+    # the 2026-12-21 taint rules must stay silent (FP-discipline gate)
+    "jsxss_safe.js": ("const escapeHtml = require('escape-html');\n"
+                      "function h(req, res) {\n"
+                      "    res.send('<h1>' + escapeHtml(req.query.name) + '</h1>');\n"
+                      "}\n"),
+    "jspath_safe.js": ("const fs = require('fs');\n"
+                       "const path = require('path');\n"
+                       "function h(req, res) {\n"
+                       "    const name = path.basename(req.query.f || '');\n"
+                       "    res.send(fs.readFileSync(path.join('/data', name), 'utf8'));\n"
+                       "}\n"),
+    "jssqli_safe.js": ("function h(req, res) {\n"
+                       "    db.query('SELECT * FROM t WHERE n = ?', [req.query.n]);\n"
+                       "}\n"),
+    "jsssrf_safe.js": ("const ALLOWED = new Set(['https://api.example.com/']);\n"
+                       "async function h(req, res) {\n"
+                       "    const url = req.query.url;\n"
+                       "    if (!ALLOWED.has(url)) return res.status(400).send('blocked');\n"
+                       "    const r = await fetch(url);\n"
+                       "    res.send(await r.text());\n"
+                       "}\n"),
+    "pyxss_safe.py": ("from flask import request\n"
+                      "from markupsafe import escape\n"
+                      "def f():\n"
+                      "    return '<h1>' + escape(request.args.get('n', '')) + '</h1>'\n"),
+    "weakrand_safe.py": ("import secrets, random\n"
+                         "def make_token():\n"
+                         "    return secrets.token_hex(16)\n"
+                         "def shuffle_deck(deck):\n"
+                         "    random.shuffle(deck)\n"
+                         "    return random.choice(deck)\n"),
+    "weakrand_safe.js": ("const crypto = require('crypto');\n"
+                         "function makeToken() {\n"
+                         "    return crypto.randomBytes(16).toString('hex');\n"
+                         "}\n"
+                         "function rollDice() { return Math.random(); }\n"),
+    "redirect_safe.py": ("from flask import redirect, request\n"
+                         "def login():\n"
+                         "    nxt = request.args.get('next', '/')\n"
+                         "    if not nxt.startswith('/') or nxt.startswith('//'):\n"
+                         "        nxt = '/'\n"
+                         "    return redirect(nxt)\n"),
+    "proto_safe.js": ("const BLOCKED = new Set(['__proto__', 'constructor']);\n"
+                      "function merge(target, source) {\n"
+                      "    for (const key of Object.keys(source)) {\n"
+                      "        if (BLOCKED.has(key)) continue;\n"
+                      "        target[key] = source[key];\n"
+                      "    }\n"
+                      "    return target;\n"
+                      "}\n"),
     # csv exports: constant headers are never tainted, and every data
     # cell passes through the _csv_cell sanitizer -> silent
     "csvfmt_safe.py": ("import csv, io, json\n"
@@ -225,6 +327,15 @@ def test_vuln_snippets_fire():
     assert ("braimsec.inject.js-dom-xss", "domxss.js") in got
     assert ("braimsec.inject.python-code-eval", "peval.py") in got
     assert ("braimsec.inject.csv-formula-injection", "csvfmt.py") in got
+    assert ("braimsec.inject.js-xss-response", "jsxss.js") in got
+    assert ("braimsec.inject.js-path-traversal", "jspath.js") in got
+    assert ("braimsec.inject.js-sqli", "jssqli.js") in got
+    assert ("braimsec.inject.js-ssrf", "jsssrf.js") in got
+    assert ("braimsec.inject.py-xss-response", "pyxss.py") in got
+    assert ("braimsec.inject.py-weak-random", "weakrand.py") in got
+    assert ("braimsec.inject.js-weak-random", "weakrand.js") in got
+    assert ("braimsec.inject.py-open-redirect", "redirect.py") in got
+    assert ("braimsec.inject.js-prototype-pollution", "proto.js") in got
 
 
 @needs_sg
