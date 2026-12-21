@@ -42,8 +42,8 @@ def _fresh_limiter():
 @pytest.fixture()
 def ctx():
     ensure_owner_org()
-    org = create_org("ArchiveInc", plan="free")
-    other = create_org("OtherCorp", plan="free")
+    org = create_org("ArchiveInc", plan="advanced")  # catalog feature gate
+    other = create_org("OtherCorp", plan="advanced")  # catalog feature gate
     owner = provision_key(org, "owner", actor="owner", role="owner")
     admin = provision_key(org, "admin", actor="owner", role="admin")
     member = provision_key(org, "member", actor="owner", role="member")
