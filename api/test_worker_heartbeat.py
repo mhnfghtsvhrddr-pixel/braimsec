@@ -126,3 +126,35 @@ def test_heartbeat_in_beat_schedule():
     entry = tasks.celery_app.conf.beat_schedule["braimsec.heartbeat"]
     assert entry["task"] == "braimsec.heartbeat"
     assert entry["schedule"] == 60.0
+
+
+def test_periodic_control_tasks_use_control_queue():
+    """Heartbeat/check_schedules must not queue behind long scans."""
+    sched = tasks.celery_app.conf.beat_schedule
+    for name in ("braimsec.heartbeat", "braimsec.check-schedules"):
+        assert sched[name]["options"]["queue"] == "control"
+        assert sched[name]["options"]["expires"] > 0
+
+
+def test_run_scan_skips_terminal_scan():
+    """Duplicate/redelivered run_scan for a finished scan is a no-op."""
+    init_db()
+    db = get_db()
+    db.execute(
+        "INSERT INTO scans (id, target_name, status, created_at, org_id,"
+        " attempt_count) VALUES (?, ?, 'failed', ?, 'owner', 3)"
+        " ON CONFLICT(id) DO UPDATE SET status='failed', attempt_count=3",
+        ("terminal-guard-scan", "x", datetime.now(timezone.utc).isoformat()))
+    db.commit()
+    db.close()
+    out = tasks._run_scan_impl(tasks.run_scan, "terminal-guard-scan",
+                               "/nonexistent-target")
+    assert out == {"scan_id": "terminal-guard-scan", "skipped": "failed"}
+    db = get_db()
+    row = db.execute(
+        "SELECT status, attempt_count FROM scans WHERE id=?",
+        ("terminal-guard-scan",)).fetchone()
+    db.execute("DELETE FROM scans WHERE id=?", ("terminal-guard-scan",))
+    db.commit()
+    db.close()
+    assert row["status"] == "failed" and row["attempt_count"] == 3
