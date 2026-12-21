@@ -140,6 +140,7 @@ from billing import (  # noqa: E402
 )
 import nowpayments_pay as nowpay  # noqa: E402
 import paddle_pay as paddlepay  # noqa: E402
+import whop_pay as whoppay  # noqa: E402
 import invoices as invoicesmod  # noqa: E402
 import dodo_pay as dodopay  # noqa: E402
 import auth as authmod  # noqa: E402
@@ -350,6 +351,7 @@ async def api_key_gate(request: Request, call_next):
                     "/api/checkout/paddle", "/api/checkout/dodo",
                     "/api/checkout/status", "/api/webhooks/nowpayments",
                     "/api/webhooks/paddle", "/api/webhooks/dodo",
+                    "/api/webhooks/whop",
                     "/api/webhooks/github", "/api/webhooks/gitlab",
                     "/api/auth/register", "/api/auth/login",
                     "/api/auth/forgot", "/api/auth/reset",
@@ -7292,6 +7294,35 @@ async def paddle_webhook(request: Request):
         return JSONResponse({"ok": False, "error": "bad json"},
                             status_code=400)
     verdict, info = paddlepay.fulfill_event(event)
+    return {"ok": True, "verdict": verdict,
+            "detail": info if isinstance(info, str) else "fulfilled"}
+
+
+@app.post("/api/webhooks/whop")
+async def whop_webhook(request: Request):
+    """Whop webhook receiver (card subscriptions, auto-activation).
+
+    Public by necessity (called by Whop). Security is the Standard
+    Webhooks signature (webhook-id/-timestamp/-signature, HMAC-SHA256
+    over "{id}.{ts}.{raw body}" keyed by the literal ws_ secret),
+    300s replay window. 503 while WHOP_WEBHOOK_SECRET is unconfigured
+    (fail closed; Whop retries ~3 days); 400 only on bad
+    signature/JSON; 200 otherwise, even for ignored events.
+    """
+    secret = os.environ.get("WHOP_WEBHOOK_SECRET", "")
+    if not secret:
+        return JSONResponse({"ok": False, "error": "Whop is not configured"},
+                            status_code=503)
+    raw = await request.body()
+    if not whoppay.verify_webhook_signature(raw, request.headers, secret):
+        return JSONResponse({"ok": False, "error": "bad signature"},
+                            status_code=400)
+    try:
+        event = json.loads(raw.decode())
+    except Exception:
+        return JSONResponse({"ok": False, "error": "bad json"},
+                            status_code=400)
+    verdict, info = whoppay.fulfill_event(event)
     return {"ok": True, "verdict": verdict,
             "detail": info if isinstance(info, str) else "fulfilled"}
 
