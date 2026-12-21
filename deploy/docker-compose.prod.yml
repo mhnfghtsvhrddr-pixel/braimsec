@@ -62,7 +62,13 @@ services:
     environment:
       BRAIMSEC_BROKER_URL: redis://redis:6379/0
       BRAIMSEC_DB: ${HOST_DATA_DIR:-/data/braimsec}/braimsec.db
-      BRAIMSEC_SCAN_ROOT: ${HOST_DATA_DIR:-/data/braimsec}/scans
+      # Explicit (not only via .env): code uses it to place scan
+      # targets under uploads/, the only tree the runner mounts.
+      HOST_DATA_DIR: ${HOST_DATA_DIR:-/data/braimsec}
+      # SCAN_ROOT must stay UNDER uploads/: the scan-runner only mounts
+      # targets from $HOST_DATA_DIR/uploads (anything else = HTTP 400
+      # "target_dir outside uploads dir"; broke VCS scans 2026-12-21).
+      BRAIMSEC_SCAN_ROOT: ${HOST_DATA_DIR:-/data/braimsec}/uploads/scans
       # Absolute base for webhook receiver + OAuth callback URLs.
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://api.braimsec.world}
       PORT: 8000
@@ -90,7 +96,10 @@ services:
     environment:
       BRAIMSEC_BROKER_URL: redis://redis:6379/0
       BRAIMSEC_DB: ${HOST_DATA_DIR:-/data/braimsec}/braimsec.db
-      BRAIMSEC_SCAN_ROOT: ${HOST_DATA_DIR:-/data/braimsec}/scans
+      # Explicit (not only via .env): code uses it to place scan
+      # targets under uploads/, the only tree the runner mounts.
+      HOST_DATA_DIR: ${HOST_DATA_DIR:-/data/braimsec}
+      BRAIMSEC_SCAN_ROOT: ${HOST_DATA_DIR:-/data/braimsec}/uploads/scans
       # Sandboxed engines: semgrep+gitleaks run in throwaway containers.
       BRAIMSEC_SCAN_SANDBOX: ${BRAIMSEC_SCAN_SANDBOX:-docker}
       BRAIMSEC_SCAN_RUNNER_IMAGE: ${BRAIMSEC_SCAN_RUNNER_IMAGE:-braimsec/scan-runner:1.0}
@@ -110,7 +119,10 @@ services:
     volumes:
       - ${HOST_DATA_DIR:-/data/braimsec}:${HOST_DATA_DIR:-/data/braimsec}
       - /root/backups:/backups:ro
-    command: ["celery", "-A", "tasks", "worker", "--loglevel=info", "--concurrency=2"]
+    # Scans queue only: heartbeat/check_schedules run on the dedicated
+    # control worker below so long scans can never starve them.
+    command: ["celery", "-A", "tasks", "worker", "--loglevel=info",
+              "--concurrency=2", "--queues=scans"]
 
   # Dedicated scan-runner service: the ONLY component allowed to spawn
   # sandbox containers, behind a narrow scan-only HTTP API
@@ -166,6 +178,34 @@ services:
       # The proxy is the ONLY holder of the host socket (read-only mount).
       - /var/run/docker.sock:/var/run/docker.sock:ro
 
+  # Dedicated control worker: heartbeat + check_schedules only (beat
+  # routes them to the "control" queue in api/tasks.py). One lightweight
+  # slot that long scans can never occupy, so /api/health liveness and
+  # schedule claiming stay fresh even when both scan slots are busy
+  # for 600s (2026-12-21 stale-worker incident).
+  control:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.prod
+    user: "10001:10001"
+    restart: unless-stopped
+    mem_limit: 512m
+    env_file:
+      - .env
+    working_dir: /app/api
+    environment:
+      BRAIMSEC_BROKER_URL: redis://redis:6379/0
+      BRAIMSEC_DB: ${HOST_DATA_DIR:-/data/braimsec}/braimsec.db
+      HOST_DATA_DIR: ${HOST_DATA_DIR:-/data/braimsec}
+      BRAIMSEC_SCAN_ROOT: ${HOST_DATA_DIR:-/data/braimsec}/uploads/scans
+    depends_on:
+      - redis
+    volumes:
+      - ${HOST_DATA_DIR:-/data/braimsec}:${HOST_DATA_DIR:-/data/braimsec}
+    command: ["celery", "-A", "tasks", "worker", "--loglevel=info",
+              "--concurrency=1", "--queues=control",
+              "--hostname=control@%h"]
+
   beat:
     build:
       context: ..
@@ -180,7 +220,10 @@ services:
     environment:
       BRAIMSEC_BROKER_URL: redis://redis:6379/0
       BRAIMSEC_DB: ${HOST_DATA_DIR:-/data/braimsec}/braimsec.db
-      BRAIMSEC_SCAN_ROOT: ${HOST_DATA_DIR:-/data/braimsec}/scans
+      # Explicit (not only via .env): code uses it to place scan
+      # targets under uploads/, the only tree the runner mounts.
+      HOST_DATA_DIR: ${HOST_DATA_DIR:-/data/braimsec}
+      BRAIMSEC_SCAN_ROOT: ${HOST_DATA_DIR:-/data/braimsec}/uploads/scans
     volumes:
       - ${HOST_DATA_DIR:-/data/braimsec}:${HOST_DATA_DIR:-/data/braimsec}
     # Fires braimsec.check_schedules every 60s (see beat_schedule in
