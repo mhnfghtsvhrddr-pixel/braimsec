@@ -121,8 +121,11 @@ services:
       - /root/backups:/backups:ro
     # Scans queue only: heartbeat/check_schedules run on the dedicated
     # control worker below so long scans can never starve them.
+    # Concurrency=1: the host has ONE vCPU; two parallel sandboxed scans
+    # thrash it and both hit the 600s runner timeout, then retry and
+    # triple the work (2026-12-21). Serial scans get the full CPU.
     command: ["celery", "-A", "tasks", "worker", "--loglevel=info",
-              "--concurrency=2", "--queues=scans"]
+              "--concurrency=1", "--queues=scans"]
 
   # Dedicated scan-runner service: the ONLY component allowed to spawn
   # sandbox containers, behind a narrow scan-only HTTP API
