@@ -64,8 +64,8 @@ def ctx():
     # Billing helpers FIRST (own connections), raw inserts after — see
     # AGENTS.md fixture write-lock trap.
     ensure_owner_org()
-    org = create_org("RepSchedCo", plan="free")
-    other = create_org("RepSchedOther", plan="free")
+    org = create_org("RepSchedCo", plan="pro")  # catalog feature gate
+    other = create_org("RepSchedOther", plan="pro")  # catalog feature gate
     admin = provision_key(org, "r-admin", actor="owner", role="admin")
     member = provision_key(org, "r-member", actor="owner", role="member")
     viewer = provision_key(org, "r-viewer", actor="owner", role="viewer")
