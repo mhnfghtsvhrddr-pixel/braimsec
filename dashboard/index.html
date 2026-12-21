@@ -1123,7 +1123,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ if(_resetToken || _inviteTok
       <option value="warning" selected data-i18n="schedm.sev_warn">متوسطة فأعلى</option>
       <option value="note" data-i18n="schedm.sev_note">الكل</option>
     </select>
-    <label data-i18n="schedm.wh_l">Webhook للتنبيهات (Slack/Discord)</label>
+    <label data-i18n="schedm.wh_l">Webhook للتنبيهات (Slack/Discord) (اختياري)</label>
     <input type="text" id="sched-webhook" placeholder="https://hooks.slack.com/..." dir="ltr">
     <div class="row">
       <button class="btn" data-i18n="cmn.save_plain" onclick="saveSchedule()">حفظ</button>
@@ -1152,7 +1152,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ if(_resetToken || _inviteTok
       <option value="warning" selected data-i18n="schedm.sev_warn">متوسطة فأعلى</option>
       <option value="note" data-i18n="schedm.sev_note">الكل</option>
     </select>
-    <label data-i18n="schedm.wh_l">Webhook للتنبيهات (Slack/Discord)</label>
+    <label data-i18n="schedm.wh_l">Webhook للتنبيهات (Slack/Discord) (اختياري)</label>
     <input type="text" id="vcs-webhook" placeholder="https://hooks.slack.com/..." dir="ltr">
     <div class="row">
       <button class="btn" data-i18n="vcsm.connect" onclick="saveVcsRepo()">ربط</button>
@@ -1838,7 +1838,7 @@ const I18N = {
   "schedm.sev_err": "حرجة فقط",
   "schedm.sev_warn": "متوسطة فأعلى",
   "schedm.sev_note": "الكل",
-  "schedm.wh_l": "Webhook للتنبيهات (Slack/Discord)",
+  "schedm.wh_l": "Webhook للتنبيهات (Slack/Discord) (اختياري)",
   "vcsm.sev_err": "حرجة فقط",
   "scanm.path_l": "مسار مجلد الكود (على السيرفر)",
   "cmn.cancel": "إلغاء",
@@ -2239,7 +2239,7 @@ const I18N = {
   "vcs.last_scan": "آخر فحص: {s} — {n} نتيجة\\n",
   "vcs.finished": "انتهى: {d}",
   "vcs.need_url": "أدخل رابط المستودع",
-  "vcs.need_wh": "أدخل Webhook للتنبيهات",
+  "vcs.bad_wh": "رابط Webhook غير صالح — اتركه فارغاً أو أدخل رابط https صحيحاً",
   "vcs.rot_c": "تدوير السر يُبطل السر الحالي فوراً — حدّث إعدادات الويبهوك لدى المزود.\n\nهل تريد المتابعة؟",
   "vcs.del_c": "حذف المستودع يوقف الفحص التلقائي نهائياً.\n\nهل أنت متأكد؟",
   "schedm.edit_t": "✏️ تعديل الجدولة",
@@ -2704,7 +2704,7 @@ const I18N = {
   "schedm.sev_err": "Critical only",
   "schedm.sev_warn": "Medium and above",
   "schedm.sev_note": "All",
-  "schedm.wh_l": "Alert webhook (Slack/Discord)",
+  "schedm.wh_l": "Alert webhook (Slack/Discord) (optional)",
   "vcsm.sev_err": "Critical only",
   "scanm.path_l": "Code folder path (on server)",
   "cmn.cancel": "Cancel",
@@ -3105,7 +3105,7 @@ const I18N = {
   "vcs.last_scan": "Last scan: {s} — {n} findings\\n",
   "vcs.finished": "Finished: {d}",
   "vcs.need_url": "Enter the repository URL",
-  "vcs.need_wh": "Enter an alert webhook",
+  "vcs.bad_wh": "Invalid alert webhook — leave it empty or enter a valid https URL",
   "vcs.rot_c": "Rotating the secret invalidates the current one immediately — update the provider's webhook settings.\n\nContinue?",
   "vcs.del_c": "Deleting the repository stops automatic scanning permanently.\n\nAre you sure?",
   "schedm.edit_t": "✏️ Edit schedule",
@@ -5622,7 +5622,7 @@ async function saveVcsRepo() {
     webhook_url: document.getElementById("vcs-webhook").value.trim(),
   };
   if (!body.repo_url) { err.textContent = t("vcs.need_url"); return; }
-  if (!body.webhook_url) { err.textContent = t("vcs.need_wh"); return; }
+  if (body.webhook_url && !body.webhook_url.startsWith("https://")) { err.textContent = t("vcs.bad_wh"); return; }
   try {
     const r = await api("/vcs/repos", { method: "POST", body: JSON.stringify(body) });
     showVcsSecret(r.receiver_url, r.webhook_secret);
