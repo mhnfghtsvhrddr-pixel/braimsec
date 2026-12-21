@@ -121,7 +121,7 @@ with TestClient(main.app) as client:
     key_f = provision_key(org, "f")
     HF = {"x-api-key": key_f}
     target = os.environ["BRAIMSEC_SCAN_ROOT"]
-    r = client.post("/api/scans", headers=HF, data={"target_path": target})
+    r = client.post("/api/scans", headers=HF, data={"permission_confirmed": "true", "target_path": target})
     assert r.status_code == 200, r.text
     scan_id = r.json()["scan_id"]
     r = client.post(f"/api/scans/{scan_id}/ai-review", headers=HF)
@@ -132,7 +132,7 @@ with TestClient(main.app) as client:
     org4 = create_org("ProAI", plan="pro")
     key_p = provision_key(org4, "p")
     HP = {"x-api-key": key_p}
-    r = client.post("/api/scans", headers=HP, data={"target_path": target})
+    r = client.post("/api/scans", headers=HP, data={"permission_confirmed": "true", "target_path": target})
     scan_p = r.json()["scan_id"]
     r = client.post(f"/api/scans/{scan_p}/ai-review", headers=HP)
     check("ai-review on pro queues", r.status_code == 200
