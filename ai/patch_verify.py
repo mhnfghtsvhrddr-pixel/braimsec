@@ -12,6 +12,13 @@ This module closes the loop that the proposal's review (§4) demands:
    (``PatchStale``) instead of being applied to the wrong place.
 3. **Re-scan** — semgrep runs on the patched file and the verdict requires
    BOTH: the original finding is gone AND no new findings were introduced.
+4. **Project tests** (opt-in ``run_tests=True``) — the project's own
+   allowlisted tests (pytest / npm test, fixed argv, never a custom
+   command from project config) run on a patched copy inside a strict
+   Docker sandbox (no network, resource limits; see
+   ``ai/project_tests.py``). Failing/timing-out tests reject the patch;
+   tests that could not run are reported ``not_run`` honestly and do
+   not silently upgrade the verdict.
 
 Honest framing, surfaced to callers: a ``verified=True`` patch is still a
 *suggestion requiring human review*. Verification proves the scanner went
@@ -285,7 +292,8 @@ FRAMING_VERIFIED = ("verified suggestion — scanner is quiet after the patch; "
                     "still requires human review, not a guaranteed fix")
 
 
-def verify_patch(finding, target_dir, diff, configs=None, timeout=180):
+def verify_patch(finding, target_dir, diff, configs=None, timeout=180,
+                 run_tests=False, test_timeout=180):
     """Run the closed verification loop on a stored fix suggestion.
 
     ``finding``: dict with tool/rule_id/file/line (+id). ``diff``: the stored
@@ -297,6 +305,8 @@ def verify_patch(finding, target_dir, diff, configs=None, timeout=180):
         "family": None, "eligible": False, "applied": False, "fuzzy": False,
         "syntax_ok": None, "original_gone": False, "new_findings": [],
         "verified": False, "reason": "", "framing": "",
+        "tests": {"status": "not_run",
+                  "reason": "project tests not requested"},
     }
     family = classify_patch_family(finding.get("tool"), finding.get("rule_id"))
     verdict["family"] = family
@@ -400,4 +410,35 @@ def verify_patch(finding, target_dir, diff, configs=None, timeout=180):
     else:
         verdict["reason"] = (f"patch removed the original finding but "
                              f"introduced {len(new)} new finding(s) — rejected")
+
+    if run_tests:
+        # Project tests on a patched copy, allowlisted + sandboxed
+        # (ai/project_tests.py). A scanner-quiet patch that breaks the
+        # project's own tests is NOT verified.
+        try:
+            from project_tests import run_project_tests
+            rel = os.path.relpath(abs_path, os.path.realpath(target_dir))
+            verdict["tests"] = run_project_tests(
+                target_dir, patched_rel=rel, patched_src=patched,
+                timeout=test_timeout)
+        except Exception as e:  # noqa: BLE001 - report, never crash
+            verdict["tests"] = {"status": "error",
+                                "reason": f"test runner failed: {e}"}
+        tstatus = verdict["tests"].get("status")
+        if tstatus in ("failed", "timeout"):
+            verdict["verified"] = False
+            verdict["framing"] = ""
+            verdict["reason"] += (
+                f"; project tests {tstatus} on the patched tree — "
+                "patch rejected despite the scanner verdict")
+        elif tstatus == "passed" and verdict["verified"]:
+            verdict["reason"] += "; project tests passed on the patched tree"
+            verdict["framing"] = (
+                "verified suggestion — scanner is quiet and project "
+                "tests pass after the patch; still requires human "
+                "review, not a guaranteed fix")
+        elif tstatus == "not_run" and verdict["verified"]:
+            verdict["framing"] = (
+                FRAMING_VERIFIED + "; project tests were not run ("
+                + str(verdict["tests"].get("reason", "")) + ")")
     return verdict
