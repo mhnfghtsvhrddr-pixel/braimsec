@@ -40,7 +40,7 @@ except Exception:  # noqa: BLE001
     def _is_taint_rule(rule_id):  # fallback if taintflow import fails
         return bool(rule_id) and "braimsec.taint." in rule_id
 
-REPORT_VERSION = "1.1.0"
+REPORT_VERSION = "1.2.0"
 MAP_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "compliance_map.yaml")
 
@@ -65,7 +65,18 @@ KNOWN_LIMITATIONS = [
     "scores, not proofs, and are reported separately — never as grade inputs.",
     "Compliance mappings are conservative by design: unmapped findings are "
     "reported as unmapped, never force-fitted to a standard.",
+    "OWASP WSTG entries are a methodological reference mapping only — "
+    "they are not WSTG compliance, certification, or proof of test "
+    "coverage. Automated scanning does not replace human verification of "
+    "complex issues (business logic, authorization design, runtime "
+    "behaviour).",
 ]
+
+REFERENCE_DISCLAIMER = (
+    "Reference mapping only: OWASP Top 10 / CWE / OWASP WSTG / SOC 2 / "
+    "ISO 27001 entries classify findings for triage; they are not "
+    "compliance, certification, or coverage proof. Automated scanning "
+    "does not replace human verification of complex issues.")
 
 
 class ReportError(Exception):
@@ -109,6 +120,7 @@ def lookup_compliance(rule_id, tool):
     return {
         "owasp": m.get("owasp"), "cwe": m.get("cwe"),
         "pci": m.get("pci"), "soc2": m.get("soc2"), "iso": m.get("iso"),
+        "wstg": m.get("wstg"),
         "map_version": cmap.get("version", "unknown"),
         "provenance": "deterministic",
     }
@@ -158,12 +170,57 @@ def _taint_trace(finding, target_dir):
     return t
 
 
+def finding_fingerprint(f):
+    """Stable identity across rescans (line-insensitive), identical to
+    api/scheduler.py and reports/sarif.py: sha256(tool|rule|file|message)."""
+    import hashlib
+    raw = "|".join(str(f.get(k) or "") for k in
+                   ("tool", "rule_id", "file", "message"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+
+
+def verification_section(findings, prev_findings, prev_scan_id=None):
+    """Post-fix verification from rescan diff. No baseline -> every
+    finding is not_verified (never claimed fixed)."""
+    if prev_findings is None:
+        return {"status": "not_verified",
+                "baseline_scan_id": None,
+                "counts": {"new": 0, "persisting": 0, "fixed": 0,
+                           "not_verified": len(findings)},
+                "fixed": [],
+                "note": "No previous scan of this target — fix status "
+                        "cannot be verified until a rescan is compared.",
+                "provenance": "deterministic"}
+    prev_by_fp = {}
+    for f in prev_findings:
+        prev_by_fp.setdefault(finding_fingerprint(f), f)
+    cur_fps = {finding_fingerprint(f) for f in findings}
+    fixed = [{"finding_id": f.get("id"), "tool": f.get("tool"),
+              "rule_id": f.get("rule_id"), "severity": f.get("severity"),
+              "file": f.get("file"), "line": f.get("line"),
+              "message": f.get("message")}
+             for fp, f in sorted(prev_by_fp.items()) if fp not in cur_fps]
+    new_n = sum(1 for f in findings
+                if finding_fingerprint(f) not in prev_by_fp)
+    return {"status": "compared",
+            "baseline_scan_id": prev_scan_id,
+            "counts": {"new": new_n,
+                       "persisting": len(findings) - new_n,
+                       "fixed": len(fixed), "not_verified": 0},
+            "fixed": fixed,
+            "note": "Fixed = present in the baseline scan and absent in "
+                    "this scan (fingerprint match, line-insensitive). "
+                    "Absence is rescan evidence, not proof the root "
+                    "cause is gone — human verification still applies.",
+            "provenance": "deterministic"}
+
+
 # ---------------------------------------------------------------------------
 # Builder
 # ---------------------------------------------------------------------------
 
 def build_report(scan, findings, prev=None, target_dir=None,
-                 generated_at=None):
+                 generated_at=None, prev_findings=None):
     """Build the five-section report dict. Raises ReportError if the
     honesty appendix cannot be completed."""
     scan_id = (scan or {}).get("id")
@@ -212,12 +269,19 @@ def build_report(scan, findings, prev=None, target_dir=None,
         "deterministic_errors": det_errors,
         "ai_confirmed_errors": ai_confirmed_errors,
         "total_findings": len(findings),
+        "affected_files": len({f.get("file") for f in findings
+                               if f.get("file")}),
         "delta": delta,
         "top_risks": top3,
         "provenance": "deterministic",
     }
 
     # --- 2. findings ------------------------------------------------------
+    verification = verification_section(
+        findings, prev_findings,
+        (prev or {}).get("scan_id") if prev else None)
+    prev_fps = ({finding_fingerprint(f) for f in prev_findings}
+                if prev_findings is not None else None)
     traced = 0
     detail = []
     for f in findings:
@@ -238,6 +302,18 @@ def build_report(scan, findings, prev=None, target_dir=None,
                                    "map_version":
                                    compliance_map().get("version"),
                                    "provenance": "deterministic"},
+            "evidence": {"tool": f.get("tool"),
+                         "rule_id": f.get("rule_id"),
+                         "file": f.get("file"), "line": f.get("line"),
+                         "col": f.get("col"),
+                         "message": f.get("message"),
+                         "source": "engine finding (stored); no code "
+                                   "snippet is retained by design",
+                         "provenance": "deterministic"},
+            "verification_status": (
+                "not_verified" if prev_fps is None else
+                "persisting" if finding_fingerprint(f) in prev_fps
+                else "new"),
             "taint_trace": trace,
             "fix": ({"diff": f.get("fix_diff"),
                      "explanation": f.get("fix_explanation"),
@@ -307,7 +383,7 @@ def build_report(scan, findings, prev=None, target_dir=None,
         raise ReportError("refusing: honesty appendix incomplete")
 
     # --- 4. compliance rollup ---------------------------------------------
-    by_owasp, by_soc2, by_iso, unmapped = {}, {}, {}, 0
+    by_owasp, by_soc2, by_iso, by_wstg, unmapped = {}, {}, {}, {}, 0
     for f in findings:
         comp = lookup_compliance(f.get("rule_id"), f.get("tool"))
         if comp and comp.get("owasp"):
@@ -319,9 +395,14 @@ def build_report(scan, findings, prev=None, target_dir=None,
             if comp.get("iso"):
                 icode = comp["iso"]["code"]
                 by_iso[icode] = by_iso.get(icode, 0) + 1
+            if comp.get("wstg"):
+                wcode = comp["wstg"]["id"]
+                by_wstg[wcode] = by_wstg.get(wcode, 0) + 1
         else:
             unmapped += 1
     compliance = {"by_owasp": by_owasp, "by_soc2": by_soc2, "by_iso": by_iso,
+                  "by_wstg": by_wstg,
+                  "reference_disclaimer": REFERENCE_DISCLAIMER,
                   "unmapped": unmapped,
                   "map_version": compliance_map().get("version"),
                   "provenance": "deterministic"}
@@ -353,5 +434,6 @@ def build_report(scan, findings, prev=None, target_dir=None,
         "findings": detail,
         "honesty": honesty,
         "compliance": compliance,
+        "verification": verification,
         "fix_plan": fix_plan,
     }
