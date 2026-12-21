@@ -49,8 +49,8 @@ def _mock_engines(monkeypatch):
 @pytest.fixture()
 def orgs():
     ensure_owner_org()
-    a = create_org("Acme", plan="free")
-    b = create_org("Globex", plan="free")
+    a = create_org("Acme", plan="advanced")  # catalog feature gate
+    b = create_org("Globex", plan="advanced")  # catalog feature gate
     key_a = provision_key(a, "ci", actor="owner")
     key_b = provision_key(b, "ci", actor="owner")
     return {"a": a, "b": b, "key_a": key_a, "key_b": key_b}
