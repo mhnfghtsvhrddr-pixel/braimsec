@@ -314,8 +314,8 @@ def test_scan_engine_passes_iac_configs(monkeypatch):
     assert "--config" in cmd
     assert DOCKERFILE_RULES in cmd
     assert TERRAFORM_RULES in cmd
-    # auto + taint + gha + inject + dockerfile + terraform packs
-    assert cmd.count("--config") == 6
+    # auto + taint + gha + inject + dockerfile + terraform + kubernetes packs
+    assert cmd.count("--config") == 7
 
 
 def test_scan_engine_iac_packs_can_be_disabled(monkeypatch):
@@ -336,7 +336,7 @@ def test_scan_engine_iac_packs_can_be_disabled(monkeypatch):
         with monkeypatch.context() as m:
             m.setattr("json.load", lambda f: {"results": []})
             scan_engine.run_semgrep(d)
-    # auto + taint + gha + inject packs
-    assert seen["cmd"].count("--config") == 4
+    # auto + taint + gha + inject + kubernetes packs
+    assert seen["cmd"].count("--config") == 5
     assert DOCKERFILE_RULES not in seen["cmd"]
     assert TERRAFORM_RULES not in seen["cmd"]
