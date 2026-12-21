@@ -509,7 +509,7 @@ def _ingest_vcs_push(repo_id: str, sha: str, pr_number: int | None = None,
     clone errors) — those are recorded on the repo row. Unexpected crashes
     still propagate so the task layer can see them.
     """
-    from main import SCAN_ROOT, _new_scan  # noqa: E402  (deferred: main imports vcs)
+    from main import _new_scan, scan_clone_root  # noqa: E402  (deferred: main imports vcs)
     from fastapi import HTTPException  # noqa: E402
 
     db = get_db()
@@ -540,7 +540,11 @@ def _ingest_vcs_push(repo_id: str, sha: str, pr_number: int | None = None,
             return {"ingested": False, "reason": "invalid PR head url"}
         effective_branch = head_ref or repo["branch"]
 
-    workdir = os.path.join(SCAN_ROOT, "vcs", repo_id, sha[:12])
+    # Under HOST_DATA_DIR/uploads in production (scan_clone_root): the
+    # scan-runner only mounts targets from uploads/, so a clone under
+    # SCAN_ROOT ($HOST_DATA_DIR/scans) is rejected with HTTP 400
+    # "target_dir outside uploads dir" and the push scan never runs.
+    workdir = os.path.join(scan_clone_root(), "vcs", repo_id, sha[:12])
     shutil.rmtree(workdir, ignore_errors=True)
     os.makedirs(workdir, exist_ok=True)
     dest = os.path.join(workdir, "src")
@@ -655,8 +659,59 @@ def build_vcs_alert_payload(repo: dict, scan: dict,
     return payload
 
 
+def _claim_vcs_failure_alert(db, repo: dict, scan: dict) -> bool:
+    """Anti-spam claim for vcs.failed alerts. True = alert now.
+
+    A broken platform path fails EVERY push scan the same way, and a
+    burst of pushes (e.g. a file-by-file API push = one commit each)
+    then sends one identical failure email per scan — 16 landed within
+    minutes on 2026-12-21. So identical failures (same repo, same
+    error text) alert at most once per cooldown
+    (BRAIMSEC_VCS_FAIL_ALERT_COOLDOWN_S, default 1800s, 0 disables).
+    A *different* error for the same repo still alerts immediately.
+
+    The claim is stamped BEFORE sending (atomic upsert guarded by the
+    cooldown window) so concurrent workers finishing a burst cannot
+    all pass a check-then-send race. Trade-off: if delivery itself
+    fails, the repeat is suppressed until the cooldown expires; the
+    failed delivery is still recorded in notifications. Fail-open on
+    DB trouble: one extra alert beats a silently missed failure.
+    """
+    try:
+        cooldown = int(os.environ.get(
+            "BRAIMSEC_VCS_FAIL_ALERT_COOLDOWN_S", "1800"))
+    except ValueError:
+        cooldown = 1800
+    if cooldown <= 0:
+        return True
+    err_key = hashlib.sha256(
+        (scan.get("error") or "").encode()).hexdigest()[:16]
+    event = f"vcs.failed:{repo['id']}:{err_key}"
+    now = datetime.now(timezone.utc)
+    cutoff = datetime.fromtimestamp(
+        now.timestamp() - cooldown, tz=timezone.utc).isoformat()
+    try:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS owner_alert_throttle ("
+            "event TEXT PRIMARY KEY, last_sent_at TEXT NOT NULL)")
+        cur = db.execute(
+            "INSERT INTO owner_alert_throttle(event, last_sent_at)"
+            " VALUES(?,?) ON CONFLICT(event) DO UPDATE SET"
+            " last_sent_at=excluded.last_sent_at"
+            " WHERE owner_alert_throttle.last_sent_at<=?",
+            (event, now.isoformat(), cutoff))
+        db.commit()
+        return cur.rowcount > 0
+    except Exception:  # noqa: BLE001 - fail-open, see docstring
+        log.exception("vcs failure-alert throttle check failed")
+        return True
+
+
 def _alert_vcs_failure(db, repo: dict, scan: dict) -> dict:
     """A failed VCS scan means blind monitoring: say so, loudly."""
+    if not _claim_vcs_failure_alert(db, repo, scan):
+        return {"alerted": False, "event": "vcs.failed",
+                "reason": "throttled: identical failure already alerted"}
     payload = {
         "event": "vcs.failed",
         "text": (f"⚠️ BraimSec: فشل فحص المستودع '{repo['full_name']}' "
