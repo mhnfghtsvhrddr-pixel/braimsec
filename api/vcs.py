@@ -37,7 +37,6 @@ Security notes
   ``webhook_secret_enc``. GitLab repos never populate that column.
 * Secrets/tokens are never written to logs.
 """
-import base64
 import hashlib
 import hmac
 import json
@@ -153,24 +152,10 @@ def hash_secret(raw: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def _fernet():
-    """Fernet instance keyed off BRAIMSEC_API_KEY (stable per deployment)."""
-    from cryptography.fernet import Fernet
-    master = os.environ.get("BRAIMSEC_API_KEY", "")
-    if not master:
-        raise RuntimeError("BRAIMSEC_API_KEY is required for webhook "
-                           "secret encryption")
-    dk = hashlib.pbkdf2_hmac("sha256", master.encode("utf-8"),
-                             b"braimsec-vcs-webhook-enc-v1", 200_000, 32)
-    return Fernet(base64.urlsafe_b64encode(dk))
-
-
-def encrypt_secret(raw: str) -> str:
-    return _fernet().encrypt(raw.encode("utf-8")).decode("ascii")
-
-
-def decrypt_secret(enc: str) -> str:
-    return _fernet().decrypt(enc.encode("ascii")).decode("utf-8")
+# Fernet encryption-at-rest lives in secret_crypto (shared with the
+# alert-channel and scan-webhook secrets); re-exported here because
+# callers historically import it from vcs.
+from secret_crypto import _fernet, decrypt_secret, encrypt_secret  # noqa: E402,F401
 
 
 # GitHub personal access tokens accepted for PR comments: fine-grained
