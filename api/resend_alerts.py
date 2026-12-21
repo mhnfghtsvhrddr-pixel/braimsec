@@ -67,11 +67,12 @@ def _build_content(db, row: dict, channel: str):
                                  send_telegram)
 
     if row["event"] in ("cert.expiry", "uptime.down", "uptime.recovered",
-                        "uptime.slow", "uptime.fast"):
+                        "uptime.slow", "uptime.fast", "dependency.vuln"):
         # Monitor alerts carry everything in the stored payload; rebuild
         # the exact human text from it instead of the findings machinery.
         import cert_monitor  # noqa: E402,F401 - registers text builders
         import uptime_monitor  # noqa: E402,F401 - registers text builders
+        import dependency_monitor  # noqa: E402,F401 - registers builder
         from alert_fanout import build_texts  # noqa: E402
         payload = json.loads(row["payload"] or "{}")
         texts = build_texts(row["event"], payload)
