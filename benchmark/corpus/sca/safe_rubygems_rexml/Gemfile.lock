@@ -1,0 +1,12 @@
+# SAFE: rexml 3.4.4, patched release with no known OSV advisories
+# at corpus creation time.
+GEM
+  remote: https://rubygems.org/
+  specs:
+    rexml (3.4.4)
+
+PLATFORMS
+  ruby
+
+DEPENDENCIES
+  rexml (= 3.4.4)
