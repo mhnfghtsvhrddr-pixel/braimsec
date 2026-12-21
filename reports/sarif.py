@@ -16,7 +16,7 @@ SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json"
 SARIF_VERSION = "2.1.0"
 
 #: Generator version of this exporter (bumped when the emitted shape changes).
-SARIF_EXPORT_VERSION = "1.0.0"
+SARIF_EXPORT_VERSION = "1.1.0"
 
 #: SARIF `level` values we emit. Unknown engine severities fall back to
 #: "warning" (conservative: visible, never silently dropped to "none").
@@ -109,6 +109,17 @@ def build_sarif(findings, scan_id=None, target_name=None, tool_version=None,
                 uri = _cwe_help_uri(cwe)
                 if uri:
                     rule["helpUri"] = uri
+                # Reference-mapping tags (classification for triage only —
+                # not compliance/certification; see builder disclaimer)
+                tags = ["security"]
+                if comp.get("owasp"):
+                    tags.append("owasp/" + comp["owasp"]["code"])
+                if cwe:
+                    tags.append(cwe.lower())
+                if comp.get("wstg"):
+                    tags.append("owasp-wstg/" + comp["wstg"]["id"])
+                if len(tags) > 1:
+                    rule["properties"] = {"tags": tags}
             except Exception:
                 pass  # compliance data is decorative; never break the export
             rules[key] = rule
