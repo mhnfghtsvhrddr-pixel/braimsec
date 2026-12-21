@@ -174,6 +174,7 @@ def render_pdf(report):
     pdf.ln(6)
     c = exe["counts"]
     _para(pdf, f"{c['error']} errors  |  {c['warning']} warnings  |  "
+               f"{c.get('medium', 0)} medium  |  "
                f"{c['note']} notes  |  {exe['deterministic_errors']} "
                "deterministic errors"
                f"  |  {exe['ai_confirmed_errors']} AI-confirmed",
@@ -193,7 +194,9 @@ def render_pdf(report):
     else:
         _para(pdf, f"Delta vs {d['prev_scan_id']} "
                    f"({d['prev_finished_at']}): errors {d['error']:+d}, "
-                   f"warnings {d['warning']:+d}, notes {d['note']:+d}; "
+                   f"warnings {d['warning']:+d}, "
+                   f"medium {d.get('medium', 0):+d}, "
+                   f"notes {d['note']:+d}; "
                    f"grade {d['grade']['prev']} -> {d['grade']['now']}.",
               size=10)
     ver = report.get("verification") or {}
@@ -206,7 +209,7 @@ def render_pdf(report):
                f"not verified {vc.get('not_verified', 0)}).", size=10)
     _h(pdf, "Top risks", 2)
     if not exe["top_risks"]:
-        _para(pdf, "No error-severity findings.", size=10)
+        _para(pdf, "No findings recorded.", size=10)
     for i, t in enumerate(exe["top_risks"], 1):
         tag = _ai_tag(t["confidence"]) if t["provenance"] == "ai" \
             else "  [deterministic]"
@@ -223,6 +226,19 @@ def render_pdf(report):
                 f"{f['file']}:{f['line']}", 3)
         _para(pdf, f["message"] or "", size=10)
         _para(pdf, f"Rule: {f['tool']}/{f['rule_id']}", size=9)
+        risk = f.get("risk") or {}
+        if isinstance(risk, dict) and risk.get("score") is not None:
+            factors = "; ".join(
+                f"{x.get('factor')} {x.get('points'):+d}"
+                for x in risk.get("factors") or [])
+            _para(pdf, f"Risk score: {risk['score']}/100 "
+                       f"({risk.get('band', '')}) — {factors}", size=9)
+        evidence = f.get("evidence") or {}
+        if evidence.get("snippet"):
+            _para(pdf, "Evidence (limited excerpt, secrets masked):",
+                  size=9, style="B")
+            for ln in str(evidence["snippet"]).splitlines():
+                _para(pdf, "  " + ln[:110], size=8)
         _para(pdf, "Verification status: "
                    f"{f.get('verification_status', 'not_verified')} "
                    "(rescan comparison; absence is evidence, not proof)",
