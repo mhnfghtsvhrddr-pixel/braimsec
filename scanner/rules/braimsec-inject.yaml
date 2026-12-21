@@ -398,3 +398,306 @@ rules:
       - pattern: $X.get(...)
       - pattern: $X[...]
   severity: ERROR
+- id: braimsec.inject.js-xss-response
+  languages:
+  - javascript
+  - typescript
+  message: User-controlled input reflected into an HTML response without escaping — possible cross-site scripting (XSS). Escape with escapeHtml() or send JSON instead.
+  metadata:
+    category: security
+    confidence: MEDIUM
+    cwe: 'CWE-79: Improper Neutralization of Input During Web Page Generation (''Cross-site Scripting'')'
+    impact: HIGH
+    owasp: A03:2021 - Injection
+  mode: taint
+  pattern-sanitizers:
+  - patterns:
+    - pattern-either:
+      - pattern: escapeHtml(...)
+      - pattern: escape(...)
+      - pattern: DOMPurify.sanitize(...)
+      - pattern: encodeURIComponent(...)
+  pattern-sinks:
+  - patterns:
+    - pattern-inside: $RES.send(...)
+    - pattern: $A + $X
+    - focus-metavariable: $X
+  - patterns:
+    - pattern-inside: $RES.send(`...${$X}...`, ...)
+    - focus-metavariable: $X
+  - patterns:
+    - pattern-inside: $RES.write(...)
+    - pattern: $A + $X
+    - focus-metavariable: $X
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern: req.query
+      - pattern: req.query[...]
+      - pattern: req.body
+      - pattern: req.body[...]
+      - pattern: req.params
+      - pattern: req.params[...]
+      - pattern: req.cookies
+      - pattern: req.cookies[...]
+  severity: ERROR
+- id: braimsec.inject.js-path-traversal
+  languages:
+  - javascript
+  - typescript
+  message: User-controlled input used as a filesystem path — possible path traversal. Confine with path.basename() or an allowlist.
+  metadata:
+    category: security
+    confidence: MEDIUM
+    cwe: 'CWE-22: Improper Limitation of a Pathname to a Restricted Directory'
+    impact: HIGH
+    owasp: A01:2021 - Broken Access Control
+  mode: taint
+  pattern-sanitizers:
+  - patterns:
+    - pattern-either:
+      - pattern: path.basename(...)
+      - pattern: basename(...)
+  - by-side-effect: true
+    patterns:
+    - pattern: |
+        if (!$F.startsWith($B)) { ... }
+    - focus-metavariable: $F
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - pattern-inside: fs.readFileSync($P, ...)
+      - pattern-inside: fs.readFile($P, ...)
+      - pattern-inside: fs.createReadStream($P, ...)
+      - pattern-inside: fs.writeFileSync($P, ...)
+      - pattern-inside: fs.writeFile($P, ...)
+      - pattern-inside: $RES.sendFile($P, ...)
+    - focus-metavariable: $P
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern: req.query
+      - pattern: req.query[...]
+      - pattern: req.body
+      - pattern: req.body[...]
+      - pattern: req.params
+      - pattern: req.params[...]
+      - pattern: req.cookies
+      - pattern: req.cookies[...]
+  severity: ERROR
+- id: braimsec.inject.js-sqli
+  languages:
+  - javascript
+  - typescript
+  message: User-controlled input concatenated into a SQL query — possible SQL injection. Use parameterized queries (placeholders + separate parameters).
+  metadata:
+    category: security
+    confidence: MEDIUM
+    cwe: 'CWE-89: Improper Neutralization of Special Elements used in an SQL Command (''SQL Injection'')'
+    impact: HIGH
+    owasp: A03:2021 - Injection
+  mode: taint
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - pattern-inside: $DB.query($Q, ...)
+      - pattern-inside: $DB.execute($Q, ...)
+      - pattern-inside: $DB.raw($Q, ...)
+    - focus-metavariable: $Q
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern: req.query
+      - pattern: req.query[...]
+      - pattern: req.body
+      - pattern: req.body[...]
+      - pattern: req.params
+      - pattern: req.params[...]
+      - pattern: req.cookies
+      - pattern: req.cookies[...]
+  severity: ERROR
+- id: braimsec.inject.js-ssrf
+  languages:
+  - javascript
+  - typescript
+  message: User-controlled URL passed to an HTTP client — possible Server-Side Request Forgery (SSRF). Validate against an allowlist of hosts/schemes first.
+  metadata:
+    category: security
+    confidence: MEDIUM
+    cwe: 'CWE-918: Server-Side Request Forgery (SSRF)'
+    impact: HIGH
+    owasp: A10:2021 - Server-Side Request Forgery (SSRF)
+  mode: taint
+  pattern-sanitizers:
+  - by-side-effect: true
+    patterns:
+    - pattern-either:
+      - pattern: |
+          if (!$A.has($X)) { ... }
+      - pattern: |
+          if (!$A.includes($X)) { ... }
+    - focus-metavariable: $X
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - pattern-inside: fetch($URL, ...)
+      - pattern-inside: axios.get($URL, ...)
+      - pattern-inside: axios.post($URL, ...)
+      - pattern-inside: axios($URL, ...)
+      - pattern-inside: http.get($URL, ...)
+      - pattern-inside: https.get($URL, ...)
+    - focus-metavariable: $URL
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern: req.query
+      - pattern: req.query[...]
+      - pattern: req.body
+      - pattern: req.body[...]
+      - pattern: req.params
+      - pattern: req.params[...]
+      - pattern: req.cookies
+      - pattern: req.cookies[...]
+  severity: ERROR
+- id: braimsec.inject.py-xss-response
+  languages:
+  - python
+  message: User-controlled input reflected into an HTML response without escaping — possible cross-site scripting (XSS). Escape with markupsafe.escape() or use a template with autoescaping.
+  metadata:
+    category: security
+    confidence: MEDIUM
+    cwe: 'CWE-79: Improper Neutralization of Input During Web Page Generation (''Cross-site Scripting'')'
+    impact: HIGH
+    owasp: A03:2021 - Injection
+  mode: taint
+  pattern-sanitizers:
+  - patterns:
+    - pattern-either:
+      - pattern: escape(...)
+      - pattern: markupsafe.escape(...)
+      - pattern: html.escape(...)
+  pattern-sinks:
+  - patterns:
+    - pattern-inside: return ...
+    - pattern: $A + $X
+    - focus-metavariable: $X
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern: request.args.get(...)
+      - pattern: request.args[...]
+      - pattern: request.form.get(...)
+      - pattern: request.form[...]
+      - pattern: request.values.get(...)
+      - pattern: request.values[...]
+      - pattern: request.json.get(...)
+      - pattern: request.json[...]
+      - pattern: request.GET.get(...)
+      - pattern: request.GET[...]
+      - pattern: request.POST.get(...)
+      - pattern: request.POST[...]
+  severity: ERROR
+- id: braimsec.inject.py-weak-random
+  languages:
+  - python
+  message: Predictable PRNG (random module) used for a security value — use secrets or os.urandom instead.
+  metadata:
+    category: security
+    confidence: MEDIUM
+    cwe: 'CWE-338: Use of Cryptographically Weak Pseudo-Random Number Generator (PRNG)'
+    impact: MEDIUM
+    owasp: A02:2021 - Cryptographic Failures
+  patterns:
+  - pattern-either:
+    - pattern: random.randint(...)
+    - pattern: random.random(...)
+    - pattern: random.choice(...)
+    - pattern: random.getrandbits(...)
+    - pattern: random.randrange(...)
+  - pattern-inside: |
+      def $F(...):
+          ...
+  - metavariable-regex:
+      metavariable: $F
+      regex: (?i).*(token|password|passwd|otp|secret|session|reset|pin|code).*
+  severity: WARNING
+- id: braimsec.inject.js-weak-random
+  languages:
+  - javascript
+  - typescript
+  message: Predictable PRNG (Math.random) used for a security value — use crypto.randomBytes or crypto.randomUUID instead.
+  metadata:
+    category: security
+    confidence: MEDIUM
+    cwe: 'CWE-338: Use of Cryptographically Weak Pseudo-Random Number Generator (PRNG)'
+    impact: MEDIUM
+    owasp: A02:2021 - Cryptographic Failures
+  patterns:
+  - pattern: Math.random(...)
+  - pattern-inside: |
+      function $F(...) { ... }
+  - metavariable-regex:
+      metavariable: $F
+      regex: (?i).*(token|password|passwd|otp|secret|session|reset|pin|code).*
+  severity: WARNING
+- id: braimsec.inject.py-open-redirect
+  languages:
+  - python
+  message: User-controlled redirect target — possible open redirect (phishing via a trusted domain). Allow only same-site paths or an allowlist of hosts.
+  metadata:
+    category: security
+    confidence: MEDIUM
+    cwe: 'CWE-601: URL Redirection to Untrusted Site (''Open Redirect'')'
+    impact: MEDIUM
+    owasp: A01:2021 - Broken Access Control
+  mode: taint
+  pattern-sanitizers:
+  - by-side-effect: true
+    patterns:
+    - pattern-either:
+      - pattern: |
+          if not $X.startswith($P):
+              ...
+      - pattern: |
+          if not $X.startswith($P) or $C:
+              ...
+    - focus-metavariable: $X
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - pattern-inside: redirect($X, ...)
+      - pattern-inside: flask.redirect($X, ...)
+    - focus-metavariable: $X
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern: request.args.get(...)
+      - pattern: request.args[...]
+      - pattern: request.form.get(...)
+      - pattern: request.form[...]
+      - pattern: request.values.get(...)
+      - pattern: request.values[...]
+      - pattern: request.GET.get(...)
+      - pattern: request.GET[...]
+      - pattern: request.POST.get(...)
+      - pattern: request.POST[...]
+  severity: WARNING
+- id: braimsec.inject.js-prototype-pollution
+  languages:
+  - javascript
+  - typescript
+  message: User-controlled keys merged into an object without blocking __proto__/constructor/prototype — possible prototype pollution.
+  metadata:
+    category: security
+    confidence: MEDIUM
+    cwe: 'CWE-1321: Improperly Controlled Modification of Object Prototype Attributes (''Prototype Pollution'')'
+    impact: HIGH
+    owasp: A03:2021 - Injection
+  patterns:
+  - pattern: $T[$K] = $S[$K]
+  - pattern-inside: |
+      for (const $K of Object.keys($S)) { ... }
+  - pattern-not-inside: |
+      if ($B.has($K)) continue;
+      ...
+  severity: ERROR
