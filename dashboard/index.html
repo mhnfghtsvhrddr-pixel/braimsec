@@ -1098,7 +1098,7 @@ document.addEventListener('DOMContentLoaded', ()=>{ if(_resetToken || _inviteTok
     <label data-i18n="cmn.name">الاسم</label>
     <input type="text" id="sched-name" data-i18n-ph="schedm.name_ph">
     <label data-i18n="schedm.target_l">مسار مجلد الكود (على السيرفر)</label>
-    <input type="text" id="sched-target" placeholder="/data/braimsec/scans/myapp" dir="ltr">
+    <input type="text" id="sched-target" placeholder="/data/braimsec/uploads/scans/myapp" dir="ltr">
     <label data-i18n="repsched.freq">التكرار</label>
     <select id="sched-freq" onchange="document.getElementById('sched-weekday-wrap').style.display = this.value === 'weekly' ? 'block' : 'none'">
       <option value="daily" data-i18n="schedm.daily">يومي</option>
@@ -1125,6 +1125,10 @@ document.addEventListener('DOMContentLoaded', ()=>{ if(_resetToken || _inviteTok
     </select>
     <label data-i18n="schedm.wh_l">Webhook للتنبيهات (Slack/Discord) (اختياري)</label>
     <input type="text" id="sched-webhook" placeholder="https://hooks.slack.com/..." dir="ltr">
+    <label style="display:flex;gap:0.6rem;align-items:flex-start;cursor:pointer">
+      <input type="checkbox" id="sched-perm" required style="width:20px;height:20px;margin-top:2px;flex:none">
+      <span data-i18n="scanm.perm">أؤكد أنني أملك هذا الهدف أو لديّ إذن بفحصه.</span>
+    </label>
     <div class="row">
       <button class="btn" data-i18n="cmn.save_plain" onclick="saveSchedule()">حفظ</button>
       <button class="btn-ghost" data-i18n="cmn.cancel" onclick="document.getElementById('sched-back').hidden = true">إلغاء</button>
@@ -1188,6 +1192,10 @@ document.addEventListener('DOMContentLoaded', ()=>{ if(_resetToken || _inviteTok
     <label data-i18n="scanm.zip_l">أو ارفع ملف مضغوط (zip)</label>
     <input type="file" id="zip-file" accept=".zip">
     <p class="hint" data-i18n="scanm.zip_limits">ZIP فقط، حتى 50 MB مضغوطاً / 500 MB بعد الفك، 10,000 ملف كحد أقصى و100 MB للملف الواحد. يُفحص بعزل وتُحذف المصادر بعد الفحص؛ الأكبر أو غير الآمن يُرفض.</p>
+    <label style="display:flex;gap:0.6rem;align-items:flex-start;cursor:pointer">
+      <input type="checkbox" id="scan-perm" required style="width:20px;height:20px;margin-top:2px;flex:none">
+      <span data-i18n="scanm.perm">أؤكد أنني أملك هذا الهدف أو لديّ إذن بفحصه.</span>
+    </label>
     <div class="row">
       <button class="btn" data-i18n="scanm.start" onclick="startScan()">ابدأ الفحص</button>
       <button class="btn-ghost" data-i18n="cmn.cancel" onclick="closeModal()">إلغاء</button>
@@ -1290,6 +1298,10 @@ document.addEventListener('DOMContentLoaded', ()=>{ if(_resetToken || _inviteTok
       <label data-i18n="ob.p3_file">ملف المشروع (zip)</label>
       <input type="file" id="ob-zip" accept=".zip">
       <p class="hint" data-i18n="scanm.zip_limits">ZIP فقط، حتى 50 MB مضغوطاً / 500 MB بعد الفك، 10,000 ملف كحد أقصى و100 MB للملف الواحد. يُفحص بعزل وتُحذف المصادر بعد الفحص؛ الأكبر أو غير الآمن يُرفض.</p>
+      <label style="display:flex;gap:0.6rem;align-items:flex-start;cursor:pointer">
+        <input type="checkbox" id="ob-perm" required style="width:20px;height:20px;margin-top:2px;flex:none">
+        <span data-i18n="scanm.perm">أؤكد أنني أملك هذا الهدف أو لديّ إذن بفحصه.</span>
+      </label>
       <div class="row"><button class="btn" id="ob-scan-btn" data-i18n="ob.p3_start" onclick="obStartScan()">🚀 ابدأ أول فحص</button></div>
       <p id="ob-scan-err" style="color:var(--red);font-size:0.85rem;margin-top:0.6rem"></p>
       <div id="ob-scan-prog" hidden>
@@ -1761,6 +1773,8 @@ const I18N = {
   "scanm.title": "🚀 بدء فحص جديد",
   "scanm.zip_l": "أو ارفع ملف مضغوط (zip)",
   "scanm.zip_limits": "ZIP فقط، حتى 50 MB مضغوطاً / 500 MB بعد الفك، 10,000 ملف كحد أقصى و100 MB للملف الواحد. يُفحص بعزل وتُحذف المصادر بعد الفحص؛ الأكبر أو غير الآمن يُرفض.",
+  "scanm.perm": "أؤكد أنني أملك هذا الهدف أو لديّ إذن بفحصه.",
+  "scanm.perm_required": "رجاءً أكّد أنك تملك هذا الهدف أو لديك إذن بفحصه قبل البدء.",
   "scanm.zip_type": "الملف المقبول هو .zip فقط",
   "scanm.zip_big": "ملف ZIP أكبر من حد 50 MB — صغّره أو استبعد الملفات غير اللازمة",
   "team.title": "👥 الفريق والصلاحيات",
@@ -2627,6 +2641,8 @@ const I18N = {
   "scanm.title": "🚀 Start new scan",
   "scanm.zip_l": "Or upload a zip file",
   "scanm.zip_limits": "ZIP only, up to 50 MB compressed / 500 MB extracted, 10,000 entries max and 100 MB per file. Scanned in isolation and sources deleted afterwards; oversized or unsafe archives are rejected.",
+  "scanm.perm": "I confirm I own this target or have permission to scan it.",
+  "scanm.perm_required": "Please confirm you own this target or have permission to scan it before starting.",
   "scanm.zip_type": "Only .zip files are accepted",
   "scanm.zip_big": "ZIP is larger than the 50 MB limit — shrink it or exclude unneeded files",
   "team.title": "👥 Team & permissions",
@@ -3997,6 +4013,11 @@ async function startScan() {
   const file = document.getElementById("zip-file").files[0];
   const zipErr = validateZipFile(file);
   if (zipErr) { err.textContent = zipErr; return; }
+  if (!document.getElementById("scan-perm").checked) {
+    err.textContent = t("scanm.perm_required");
+    document.getElementById("scan-perm").focus(); return;
+  }
+  fd.append("permission_confirmed", "true");
   if (file) fd.append("file", file);
   else if (path) fd.append("target_path", path);
   else { err.textContent = t("scanm.need_target"); return; }
@@ -5446,7 +5467,7 @@ jobs:
         run: |
           set -eu
           RESP=$(curl -sf -X POST https://api.braimsec.world/api/scans \\
-            -H "X-API-Key: $BRAIMSEC_API_KEY" -F "file=@code.zip")
+            -H "X-API-Key: $BRAIMSEC_API_KEY" -F "file=@code.zip" -F "permission_confirmed=true")
           SCAN_ID=$(printf '%s' "$RESP" | python3 -c "import json,sys; print(json.load(sys.stdin)['scan_id'])")
           echo "BraimSec scan: $SCAN_ID"
           echo "SCAN_ID=$SCAN_ID" >> "$GITHUB_ENV"
@@ -5503,7 +5524,7 @@ braimsec-scan:
     - |
       set -eu
       RESP=$(curl -sf -X POST https://api.braimsec.world/api/scans \\
-        -H "X-API-Key: $BRAIMSEC_API_KEY" -F "file=@code.zip")
+        -H "X-API-Key: $BRAIMSEC_API_KEY" -F "file=@code.zip" -F "permission_confirmed=true")
       SCAN_ID=$(printf '%s' "$RESP" | python3 -c "import json,sys; print(json.load(sys.stdin)['scan_id'])")
       echo "BraimSec scan: $SCAN_ID"
       STATUS=""
@@ -5656,6 +5677,7 @@ async function deleteVcsRepo(id) {
 
 function openSchedModal(id) {
   editingSched = id || null;
+  document.getElementById("sched-perm").checked = false;
   document.getElementById("sched-err").textContent = "";
   document.getElementById("sched-modal-title").textContent = id ? t("schedm.edit_t") : t("schedm.title");
   const set = (k, v) => document.getElementById("sched-" + k).value = v ?? "";
@@ -5689,7 +5711,12 @@ async function saveSchedule() {
     timezone: document.getElementById("sched-tz").value.trim() || "UTC",
     alert_severity: document.getElementById("sched-sev").value,
     webhook_url: document.getElementById("sched-webhook").value.trim(),
+    permission_confirmed: true,
   };
+  if (!document.getElementById("sched-perm").checked) {
+    err.textContent = t("scanm.perm_required");
+    document.getElementById("sched-perm").focus(); return;
+  }
   if (freq === "weekly") body.weekday = parseInt(document.getElementById("sched-weekday").value, 10);
   try {
     if (editingSched) await api(`/schedules/${editingSched}`, { method: "PATCH", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body) });
@@ -5934,6 +5961,10 @@ async function obStartScan() {
   if (!file) { err.textContent = t("ob.need_zip"); return; }
   const zipErr = validateZipFile(file);
   if (zipErr) { err.textContent = zipErr; return; }
+  if (!document.getElementById("ob-perm").checked) {
+    err.textContent = t("scanm.perm_required");
+    document.getElementById("ob-perm").focus(); return;
+  }
   const btn = document.getElementById("ob-scan-btn");
   btn.disabled = true;
   const prog = document.getElementById("ob-scan-prog");
@@ -5946,6 +5977,7 @@ async function obStartScan() {
   try {
     const fd = new FormData();
     fd.append("file", file);
+    fd.append("permission_confirmed", "true");
     const r = await api("/scans", { method: "POST", body: fd });
     const id = r.scan_id;
     const t0 = Date.now();
