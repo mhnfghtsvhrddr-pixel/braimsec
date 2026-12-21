@@ -76,7 +76,7 @@ with TestClient(main.app) as client:
 
     # Org A is on pro now with 10 used -> API scan allowed
     target = os.environ["BRAIMSEC_SCAN_ROOT"]
-    r = client.post("/api/scans", headers=H, data={"target_path": target})
+    r = client.post("/api/scans", headers=H, data={"permission_confirmed": "true", "target_path": target})
     check("scan created on pro plan", r.status_code == 200 and "scan_id" in r.json())
 
     # Exhaust quota at module level, then API must return 402
@@ -84,12 +84,12 @@ with TestClient(main.app) as client:
         consume_scan(org_a)
     allowed, used, quota = quota_status(org_a)
     assert not allowed, f"expected exhausted, got {allowed} {used}/{quota}"
-    r = client.post("/api/scans", headers=H, data={"target_path": target})
+    r = client.post("/api/scans", headers=H, data={"permission_confirmed": "true", "target_path": target})
     check("quota exhausted -> 402", r.status_code == 402)
 
     # Master key (backward compat): still works, maps to owner org
     MH = {"x-api-key": "master-key-for-tests"}
-    r = client.post("/api/scans", headers=MH, data={"target_path": target})
+    r = client.post("/api/scans", headers=MH, data={"permission_confirmed": "true", "target_path": target})
     check("master key still works", r.status_code == 200)
     scan_id = r.json()["scan_id"]
     r = client.get(f"/api/scans/{scan_id}", headers=H)
