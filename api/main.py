@@ -732,27 +732,37 @@ async def create_scan(
         else:
             upload_root = tempfile.gettempdir()
         workdir = tempfile.mkdtemp(prefix="braimsec-", dir=upload_root)
-        # Sanitize the client-supplied filename: a value like "../../evil"
-        # would otherwise escape workdir (path traversal on the upload itself).
-        # basename() strips every directory component; "." / ".." / empty
-        # fall back to a safe default.
-        filename = os.path.basename((file.filename or "").strip()) or "upload.zip"
-        if filename in (".", ".."):
-            filename = "upload.zip"
-        dest = os.path.join(workdir, filename)
-        with open(dest, "wb") as f:
-            f.write(b"".join(chunks))
-        if zipfile.is_zipfile(dest):
-            extract_dir = os.path.join(workdir, "src")
-            os.makedirs(extract_dir, exist_ok=True)
-            with zipfile.ZipFile(dest) as z:
-                _safe_extract(z, extract_dir)
-            target_dir = extract_dir
-        else:
-            raise HTTPException(400, "Uploaded file must be a zip archive")
-        result = _new_scan(org_id, filename, target_dir, workdir,
-                           background_tasks, webhook_url, webhook_secret,
-                           project_id=project_id)
+        try:
+            # Sanitize the client-supplied filename: a value like
+            # "../../evil" would otherwise escape workdir (path
+            # traversal on the upload itself). basename() strips every
+            # directory component; "." / ".." / empty fall back to a
+            # safe default.
+            filename = os.path.basename(
+                (file.filename or "").strip()) or "upload.zip"
+            if filename in (".", ".."):
+                filename = "upload.zip"
+            dest = os.path.join(workdir, filename)
+            with open(dest, "wb") as f:
+                f.write(b"".join(chunks))
+            if zipfile.is_zipfile(dest):
+                extract_dir = os.path.join(workdir, "src")
+                os.makedirs(extract_dir, exist_ok=True)
+                with zipfile.ZipFile(dest) as z:
+                    _safe_extract(z, extract_dir)
+                target_dir = extract_dir
+            else:
+                raise HTTPException(
+                    400, "Uploaded file must be a zip archive")
+            result = _new_scan(org_id, filename, target_dir, workdir,
+                               background_tasks, webhook_url,
+                               webhook_secret, project_id=project_id)
+        except BaseException:
+            # Zero-retention also for rejected/failed uploads: the
+            # uploaded archive must not linger on disk when no scan
+            # will run to clean it up.
+            shutil.rmtree(workdir, ignore_errors=True)
+            raise
         _audit(request, "scan.created", "scan", result["scan_id"],
                {"target": filename, "via": "upload", "project_id": project_id})
         return result
@@ -773,6 +783,15 @@ async def create_scan(
     raise HTTPException(400, "Provide target_path or upload a zip file")
 
 
+def _public_scan(row) -> dict:
+    """Scan row safe to return: never the webhook signing secret
+    (shown once at creation) or the internal server target path."""
+    scan = dict(row)
+    scan.pop("webhook_secret", None)
+    scan.pop("target_dir", None)
+    return scan
+
+
 @app.get("/api/scans")
 def list_scans(request: Request):
     # Org-scoped: a customer only ever sees their own scans.
@@ -782,7 +801,7 @@ def list_scans(request: Request):
         f"SELECT * FROM scans WHERE {pred} ORDER BY created_at DESC",
         params).fetchall()
     db.close()
-    return [dict(r) for r in rows]
+    return [_public_scan(r) for r in rows]
 
 
 # ---------------------------------------------------------------------------
@@ -797,7 +816,7 @@ def scan_status(request: Request, scan_id: str):
     if not row:
         db.close()
         raise HTTPException(404, "Scan not found")
-    scan = dict(row)
+    scan = _public_scan(row)
     summary = db.execute(
         "SELECT severity, COUNT(*) c FROM findings WHERE scan_id=? GROUP BY severity",
         (scan_id,)).fetchall()
