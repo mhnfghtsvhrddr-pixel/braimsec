@@ -477,6 +477,9 @@ ul{margin:0;padding-inline-start:20px;line-height:1.9}
       <button class="ghost" id="lang-toggle">English</button>
     </div>
     <div class="grid" id="kpi-cards" style="margin-top:14px"></div>
+    <h2 id="funnel-title">قمع الزوار</h2>
+    <div class="grid" id="funnel-cards" style="margin-top:14px"></div>
+    <p class="muted" id="funnel-note"></p>
     <ul id="kpi-notes" style="margin-top:12px"></ul>
     <h2 id="kpi-history-title">آخر 6 أشهر</h2>
     <div style="overflow-x:auto"><table><thead><tr id="kpi-history-head">
@@ -509,7 +512,12 @@ ul{margin:0;padding-inline-start:20px;line-height:1.9}
 var LABELS = {pageview:"فتح صفحة", scan_submit:"بلّش فحص مجاني",
   pricing_click:"كبس على الأسعار", trial_click:"كبس على التجربة المجانية",
   whatsapp_click:"كبس على واتساب", news_click:"كبس على الأخبار",
-  docs_click:"كبس على التوثيق"};
+  docs_click:"كبس على التوثيق",
+  trial_step_start:"بلّش خطوة فحص التجربة",
+  trial_step_complete:"كمّل فحص التجربة",
+  trial_step_fail:"فشلت خطوة فحص التجربة",
+  trial_cancel:"وقف متابعة فحص التجربة",
+  trial_retry:"عاد محاولة فحص التجربة"};
 var $ = function(id){ return document.getElementById(id); };
 function el(tag, text){ var e=document.createElement(tag);
   e.textContent = text; return e; }
@@ -571,6 +579,11 @@ var KT = {
   recall:"دقة الكشف (recall)",fp:"إنذارات كاذبة",median:"وسيط زمن الفحص (ثانية)",
   costPaid:"تكلفة لكل عميل دافع ($)",costTotal:"تكلفة التشغيل التقديرية ($)",
   month:"الشهر",scans:"فحوصات منتهية",goal:"الهدف الأولي",
+  funnel:"قمع الزوار: من الزيارة للدفع",
+  fVisitors:"زائر",fScanStart:"بلّش فحصاً مجانياً",
+  fScanDone:"كمّل الفحص المجاني",fSignup:"سجّل حساباً",
+  fPaid:"صار عميلاً دافعاً (جديد)",
+  fNote:"أعداد شهرية من سجلات السيرفر (مو تتبع متصفح)، ومو مجموعة زوار وحدة: التسجيل هالشهر ممكن يكون من فحص الشهر الماضي، فالنسبة ممكن تتجاوز 100% بالأعداد الصغيرة. أي نسبة مقامها صفر بتظهر «بيانات غير كافية بعد» بدل رقم مخترع.",
   notes:["الدافع = فاتورة مدفوعة مؤكدة فقط، التجربة ما بتنحسب.",
    "التكلفة تقديرية: سيرفر + دومين + استعمال ذكاء اصطناعي.",
    "أرقام الزوار مؤشر من موقعنا، ممكن يوصلها حدث وهمي."]},
@@ -581,6 +594,11 @@ var KT = {
   recall:"Detection recall",fp:"False positives",median:"Median scan (sec)",
   costPaid:"Cost per paid customer ($)",costTotal:"Est. operating cost ($)",
   month:"Month",scans:"Finished scans",goal:"Initial goal",
+  funnel:"Visitor funnel: visit to paid",
+  fVisitors:"Visitors",fScanStart:"Started a free scan",
+  fScanDone:"Completed the free scan",fSignup:"Signed up",
+  fPaid:"Became a paid customer (new)",
+  fNote:"Monthly totals from server ledgers (not browser tracking), not a single cohort: this month's signup may come from last month's scan, so a rate can exceed 100% at tiny volumes. Any rate with a zero denominator shows as not enough data instead of an invented number.",
   notes:["Paid = confirmed paid invoice only; trials never count.",
    "Cost is an estimate: server + domain + AI usage.",
    "Visitor numbers are a first-party indicator; fake events possible."]}
@@ -625,6 +643,23 @@ function renderKpi(d){
     grid.appendChild(box);
   });
   fillList("kpi-notes", t.notes, "");
+  $("funnel-title").textContent = t.funnel;
+  $("funnel-note").textContent = t.fNote;
+  var f = c.funnel || {rates:{}};
+  var fcards = [
+    [f.visitors, t.fVisitors],
+    [f.scan_started + " (" + pct(f.rates.visitor_to_scan) + ")", t.fScanStart],
+    [f.scan_completed + " (" + pct(f.rates.scan_completion) + ")", t.fScanDone],
+    [f.signups + " (" + pct(f.rates.scan_to_signup) + ")", t.fSignup],
+    [f.paid + " (" + pct(f.rates.signup_to_paid) + ")", t.fPaid]
+  ];
+  var fgrid = $("funnel-cards"); fgrid.textContent = "";
+  fcards.forEach(function(x){
+    var box = document.createElement("div"); box.className = "num";
+    box.appendChild(el("b", String(x[0])));
+    box.appendChild(el("span", x[1]));
+    fgrid.appendChild(box);
+  });
   var head = $("kpi-history-head"); head.textContent = "";
   [t.month,t.visitors,t.signups,t.paid,t.scans].forEach(function(h){
     head.appendChild(el("th", h)); });
