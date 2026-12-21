@@ -218,7 +218,7 @@ def _month_kpis(db, month):
     durations = []
     for r in db.execute(
             "SELECT started_at, finished_at FROM scans"
-            " WHERE status='completed' AND finished_at>=?"
+            " WHERE status IN ('done','completed') AND finished_at>=?"
             " AND finished_at<? AND started_at IS NOT NULL", (s, e)):
         try:
             secs = (datetime.fromisoformat(r["finished_at"])
