@@ -11,9 +11,15 @@
 	# Static assets may be cached briefly; API/HTML always revalidate.
 	@static path *.svg *.png *.jpg *.ico *.css *.js
 	header @static Cache-Control "public, max-age=86400"
+	# Defense-in-depth: the API sets the full set (CSP, HSTS on HTTPS,
+	# cache rules — see security_headers in api/main.py); these repeat
+	# the framing/sniffing guards at the edge so they hold even for
+	# responses Caddy generates itself (errors, redirects).
 	header {
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
+		X-Frame-Options DENY
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 	}
 	reverse_proxy api:8000
 }
