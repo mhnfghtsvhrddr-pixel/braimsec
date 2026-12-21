@@ -80,7 +80,7 @@ try:
 except Exception:  # noqa: BLE001 - bot works without diff SCA
     run_sca_on_diff = None
 
-SEVERITY_RANK = {"note": 0, "warning": 1, "error": 2}
+SEVERITY_RANK = {"note": 0, "medium": 1, "warning": 2, "error": 3}
 
 GIT_TIMEOUT = 60
 SCAN_TIMEOUT_NOTE = ("semgrep runs are bounded by scan_engine itself; "
@@ -288,7 +288,7 @@ def ai_verdict_for(client, finding, repo):
 
 def apply_gates(findings, repo, client, min_severity="error"):
     """Split findings into (commentable, dropped)."""
-    floor = SEVERITY_RANK.get(min_severity, 2)
+    floor = SEVERITY_RANK.get(min_severity, 3)
     ok, dropped = [], []
     for f in findings:
         sev = f.get("severity") or "warning"
@@ -482,7 +482,7 @@ def main(argv=None):
     ap.add_argument("--base", default="HEAD~1", help="base revision")
     ap.add_argument("--head", default="HEAD", help="head revision")
     ap.add_argument("--min-severity", default="error",
-                    choices=["note", "warning", "error"])
+                    choices=["note", "medium", "warning", "error"])
     ap.add_argument("--no-ai", action="store_true",
                     help="skip the AI gate (secrets only can comment)")
     ap.add_argument("--no-sca", action="store_true",
