@@ -26,9 +26,10 @@
 # path, e.g. ".../rules.braimsec.taint.ssrf-requests"). A `tool` entry
 # matches every finding from that tool.
 
-version: "2.2.0"
+version: "2.3.0"
 
 changelog:
+  - "2.3.0 (2026-12-21): braimsec.kubernetes.* pack mapped (privileged/host namespaces/root/capabilities/env secrets/:latest/no limits). IaC stays WSTG-unmapped."
   - "2.2.0 (2026-12-21): OWASP WSTG reference mapping added where the test category genuinely matches (reference only, not compliance or certification; IaC/CI/SCA/secrets stay WSTG-unmapped) + 7 new braimsec.inject.* precision rules mapped."
   - "2.1.0 (2026-10-01): braimsec.dockerfile.* + braimsec.terraform.* packs mapped. Conservative anchors only; soc2/iso populated only where the anchor policy covers the class."
   - "2.0.0 (2026-10-01): SOC 2 + ISO 27001:2022 columns added for every mapped rule; braimsec.inject.* pack mapped. Conservative anchors only."
@@ -278,3 +279,58 @@ mappings:
     cwe: { id: "CWE-1321", title: "Improperly Controlled Modification of Object Prototype Attributes ('Prototype Pollution')" }
     soc2: { code: "CC6.1", title: "Logical access security" }
     iso: { code: "A.8.28", title: "Secure coding" }
+
+  # --- Kubernetes pack (2026-12-21): workload misconfiguration.
+  # SOC 2 CC6.1 where the setting crosses a trust boundary; ISO
+  # A.8.9 (configuration management) for insecure workload config,
+  # A.5.17 for the plaintext-secret rule. No WSTG (IaC, not web tests).
+  - rule: braimsec.kubernetes.privileged-container
+    owasp: { code: "A05:2021", title: "Security Misconfiguration" }
+    cwe: { id: "CWE-250", title: "Execution with Unnecessary Privileges" }
+    soc2: { code: "CC6.1", title: "Logical access security" }
+    iso: { code: "A.8.9", title: "Configuration management" }
+
+  - rule: braimsec.kubernetes.host-network
+    owasp: { code: "A05:2021", title: "Security Misconfiguration" }
+    cwe: { id: "CWE-668", title: "Exposure of Resource to Wrong Sphere" }
+    soc2: { code: "CC6.1", title: "Logical access security" }
+    iso: { code: "A.8.9", title: "Configuration management" }
+
+  - rule: braimsec.kubernetes.host-namespaces
+    owasp: { code: "A05:2021", title: "Security Misconfiguration" }
+    cwe: { id: "CWE-668", title: "Exposure of Resource to Wrong Sphere" }
+    soc2: { code: "CC6.1", title: "Logical access security" }
+    iso: { code: "A.8.9", title: "Configuration management" }
+
+  - rule: braimsec.kubernetes.run-as-root
+    owasp: { code: "A05:2021", title: "Security Misconfiguration" }
+    cwe: { id: "CWE-250", title: "Execution with Unnecessary Privileges" }
+    soc2: { code: "CC6.1", title: "Logical access security" }
+    iso: { code: "A.8.9", title: "Configuration management" }
+
+  - rule: braimsec.kubernetes.allow-privilege-escalation
+    owasp: { code: "A05:2021", title: "Security Misconfiguration" }
+    cwe: { id: "CWE-250", title: "Execution with Unnecessary Privileges" }
+    soc2: { code: "CC6.1", title: "Logical access security" }
+    iso: { code: "A.8.9", title: "Configuration management" }
+
+  - rule: braimsec.kubernetes.dangerous-capabilities
+    owasp: { code: "A05:2021", title: "Security Misconfiguration" }
+    cwe: { id: "CWE-250", title: "Execution with Unnecessary Privileges" }
+    soc2: { code: "CC6.1", title: "Logical access security" }
+    iso: { code: "A.8.9", title: "Configuration management" }
+
+  - rule: braimsec.kubernetes.secret-in-env
+    owasp: { code: "A07:2021", title: "Identification and Authentication Failures" }
+    cwe: { id: "CWE-798", title: "Use of Hard-coded Credentials" }
+    soc2: { code: "CC6.1", title: "Logical access security" }
+    iso: { code: "A.5.17", title: "Authentication information" }
+
+  - rule: braimsec.kubernetes.mutable-image-tag
+    owasp: { code: "A08:2021", title: "Software and Data Integrity Failures" }
+    cwe: { id: "CWE-829", title: "Inclusion of Functionality from Untrusted Control Sphere" }
+    soc2: { code: "CC8.1", title: "Change management" }
+
+  - rule: braimsec.kubernetes.no-resource-limits
+    owasp: { code: "A05:2021", title: "Security Misconfiguration" }
+    cwe: { id: "CWE-770", title: "Allocation of Resources Without Limits or Throttling" }
