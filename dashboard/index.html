@@ -1484,6 +1484,11 @@ const I18N = {
   "secr.tri_fixed": "مُصلح",
   "secr.tri_false_positive": "إيجابي كاذب",
   "secr.tri_accepted_risk": "مخاطرة مقبولة",
+  "secr.ver_new": "جديد",
+  "secr.ver_persisting": "باقٍ بعد إعادة الفحص",
+  "secr.ver_not_verified": "غير مُتحقق بعد",
+  "secr.verification": "حالة التحقق بعد الإصلاح",
+  "secr.reference": "الربط المرجعي (OWASP/WSTG — مرجع لا اعتماد)",
   "secr.findings_title": "🔎 تفاصيل الثغرات",
   "secr.filter_all": "الكل",
   "secr.filter_triage": "حالة الفرز",
@@ -2341,6 +2346,11 @@ const I18N = {
   "secr.tri_fixed": "Fixed",
   "secr.tri_false_positive": "False Positive",
   "secr.tri_accepted_risk": "Accepted risk",
+  "secr.ver_new": "New",
+  "secr.ver_persisting": "Persisting after rescan",
+  "secr.ver_not_verified": "Not verified yet",
+  "secr.verification": "Post-fix verification",
+  "secr.reference": "Reference mapping (OWASP/WSTG — reference, not certification)",
   "secr.findings_title": "🔎 Finding details",
   "secr.filter_all": "All",
   "secr.filter_triage": "Triage status",
@@ -3594,6 +3604,11 @@ function renderSecFinding(f) {
   const locFull = (f.file || "—") + (f.line != null ? ":" + f.line : "") +
     (f.col != null ? ":" + f.col : "");
   const tri = f.triage_status || "open";
+  const ver = f.verification_status || "not_verified";
+  const ref = f.reference_mapping || {};
+  const refTxt = ref.unmapped ? "—" :
+    [ref.owasp && ("OWASP " + ref.owasp.code), ref.cwe && ref.cwe.id,
+     ref.wstg && ref.wstg.id].filter(Boolean).join(" · ");
   const cause = secPick(f.cause, "text_ar", "text_en");
   const steps = (LANG === "ar"
     ? ((f.reproduction || {}).steps_ar || (f.reproduction || {}).steps_en)
@@ -3632,12 +3647,15 @@ function renderSecFinding(f) {
     `<span class="sec-f-rule" dir="ltr">${esc(f.rule_id || "")}</span>` +
     (f.target_name ? `<span class="sec-f-rule">${esc(f.target_name)}</span>` : "") +
     `<span class="triage t-${esc(tri)}">${esc(t("secr.tri_" + tri) === "secr.tri_" + tri ? tri : t("secr.tri_" + tri))}</span>` +
+    `<span class="triage">${esc(t("secr.ver_" + ver) === "secr.ver_" + ver ? ver : t("secr.ver_" + ver))}</span>` +
     `</summary><div class="sec-f-body">` +
     `<div class="sec-f-meta">` +
     `<div><span class="sec-k">${t("secr.tool_rule")}:</span> <code dir="ltr">${esc(f.tool || "—")} / ${esc(f.rule_id || "—")}</code></div>` +
     `<div><span class="sec-k">${t("secr.location")}:</span> <code dir="ltr">${esc(locFull)}</code></div>` +
     (f.target_name ? `<div><span class="sec-k">${t("secr.target")}:</span> ${esc(f.target_name)}</div>` : "") +
     `<div><span class="sec-k">${t("secr.triage_status")}:</span> ${esc(t("secr.tri_" + tri) === "secr.tri_" + tri ? tri : t("secr.tri_" + tri))}</div>` +
+    `<div><span class="sec-k">${t("secr.verification")}:</span> ${esc(t("secr.ver_" + ver) === "secr.ver_" + ver ? ver : t("secr.ver_" + ver))}</div>` +
+    `<div><span class="sec-k">${t("secr.reference")}:</span> <span dir="ltr">${esc(refTxt || "—")}</span></div>` +
     ai + `</div>` +
     (f.message ? `<h4>${t("secr.message")}</h4><p>${esc(f.message)}</p>` : "") +
     depHtml + secretHtml +
