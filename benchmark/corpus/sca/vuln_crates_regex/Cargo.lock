@@ -1,0 +1,8 @@
+# VULN: regex 1.5.4 has CVE-2022-24713 (ReDoS via large
+# repetitions). Exact version pinned by the lockfile.
+version = 3
+
+[[package]]
+name = "regex"
+version = "1.5.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
