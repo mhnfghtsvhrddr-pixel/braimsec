@@ -73,7 +73,7 @@ def _h(key):
 def test_api_to_queue_to_real_engines(ctx):
     with TestClient(main.app) as c:
         r = c.post("/api/scans", headers=_h(ctx["member"]),
-                   data={"target_path": _target()})
+                   data={"permission_confirmed": "true", "target_path": _target()})
         assert r.status_code == 200, r.text
         scan_id = r.json()["scan_id"]
 
