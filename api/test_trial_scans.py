@@ -84,7 +84,7 @@ def _trial_row(scan_id, ip="testclient"):
 
 def test_trial_scan_created_and_polled():
     r = client.post("/api/trial/scans",
-                    data={"repo_url": "https://github.com/acme/widgets"})
+                    data={"permission_confirmed": "true", "repo_url": "https://github.com/acme/widgets"})
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["status"] == "queued"
@@ -118,7 +118,7 @@ def test_trial_page_served():
 
 
 def test_trial_invalid_url_rejected():
-    r = client.post("/api/trial/scans", data={"repo_url": "bad url"})
+    r = client.post("/api/trial/scans", data={"permission_confirmed": "true", "repo_url": "bad url"})
     assert r.status_code == 400
 
 
@@ -131,7 +131,7 @@ def test_trial_clone_failure_rejected(monkeypatch):
     before = db.execute("SELECT COUNT(*) AS c FROM scans").fetchone()["c"]
     db.close()
     r = client.post("/api/trial/scans",
-                    data={"repo_url": "https://github.com/acme/ghost"})
+                    data={"permission_confirmed": "true", "repo_url": "https://github.com/acme/ghost"})
     assert r.status_code == 400
     assert "public repositories" in r.json()["detail"]
     db = get_db()
@@ -144,7 +144,7 @@ def test_trial_per_ip_daily_cap():
     for i in range(main.TRIAL_PER_IP_DAILY):
         _trial_row("cap-ip-" + uuid.uuid4().hex[:8])
     r = client.post("/api/trial/scans",
-                    data={"repo_url": "https://github.com/acme/widgets"})
+                    data={"permission_confirmed": "true", "repo_url": "https://github.com/acme/widgets"})
     assert r.status_code == 429
     assert "Daily trial limit" in r.json()["detail"]
 
@@ -153,7 +153,7 @@ def test_trial_global_daily_cap():
     for i in range(main.TRIAL_GLOBAL_DAILY):
         _trial_row("cap-g-" + uuid.uuid4().hex[:8], ip=f"10.0.0.{i}")
     r = client.post("/api/trial/scans",
-                    data={"repo_url": "https://github.com/acme/widgets"})
+                    data={"permission_confirmed": "true", "repo_url": "https://github.com/acme/widgets"})
     assert r.status_code == 429
     assert "capacity is full" in r.json()["detail"]
 
