@@ -147,7 +147,7 @@ def test_create_scan_stores_ciphertext_returns_raw_once(scan_rows):
     (target / "a.py").write_text("x = 1\n")
     with TestClient(main.app) as c:
         r = c.post("/api/scans", headers=HEADERS,
-                   data={"target_path": str(target),
+                   data={"permission_confirmed": "true", "target_path": str(target),
                          "webhook_url": "https://hooks.example.test/x"})
         assert r.status_code == 200, r.text
         body = r.json()
