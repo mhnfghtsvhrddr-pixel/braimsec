@@ -126,18 +126,19 @@ def test_top_findings_plain_language_and_cap():
     assert "نتيجة فحص تقنية" in titles
     for t in top:
         assert t["meaning"] and t["recommendation"] and t["where"]
-        assert t["severity"] in ("حرجة", "متوسطة", "منخفضة")
+        assert t["severity"] in ("حرجة", "عالية", "متوسطة", "منخفضة")
         assert t["provenance"] == "deterministic"
     # errors first
     sevs = [t["severity"] for t in top]
-    assert sevs.index("متوسطة") > sevs.index("حرجة")
+    assert sevs.index("عالية") > sevs.index("حرجة")
 
 
 def test_risk_table_labels_and_meanings():
     r = _build(prev_counts={"error": 1}, compliance=_comp())
     rt = {row["severity"]: row for row in r["risk_table"]}
     assert rt["حرجة"]["count"] == 3
-    assert rt["متوسطة"]["count"] == 1
+    assert rt["عالية"]["count"] == 1   # engine warning = high
+    assert rt["متوسطة"]["count"] == 0  # engine medium band
     assert rt["منخفضة"]["count"] == 1
     assert all(row["meaning"] for row in r["risk_table"])
 
