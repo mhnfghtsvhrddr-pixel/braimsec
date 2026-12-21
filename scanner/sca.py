@@ -55,11 +55,14 @@ ECOSYSTEMS = {
     "Gemfile.lock": "RubyGems",
 }
 
+# OSV/GHSA severity -> BraimSec band. HIGH used to collapse into
+# "error" (critical) and MODERATE/MEDIUM into "warning" (high), which
+# overstated both and made the medium band unreachable from SCA.
 _SEVERITY_MAP = {
     "CRITICAL": "error",
-    "HIGH": "error",
-    "MODERATE": "warning",
-    "MEDIUM": "warning",
+    "HIGH": "warning",
+    "MODERATE": "medium",
+    "MEDIUM": "medium",
     "LOW": "note",
 }
 
@@ -441,6 +444,41 @@ def _severity(vuln):
     return _SEVERITY_MAP.get(sev, "warning")
 
 
+def _cvss_fields(vuln):
+    """CVSS/exploitability fields actually present in the OSV record.
+
+    OSV ``severity`` entries carry a CVSS vector string; GHSA records
+    may carry a numeric score under database_specific.cvss. EPSS/KEV
+    are not in stock OSV records — copied only when a record carries
+    them, never invented. Returns {} when nothing is present.
+    """
+    out = {}
+    for entry in vuln.get("severity") or []:
+        if not isinstance(entry, dict):
+            continue
+        score = entry.get("score")
+        if isinstance(score, str) and score.upper().startswith("CVSS:"):
+            out["cvss_vector"] = score
+            break
+        if isinstance(score, (int, float)):
+            out["cvss_score"] = float(score)
+            break
+    db = vuln.get("database_specific") or {}
+    cvss = db.get("cvss")
+    if isinstance(cvss, dict):
+        if isinstance(cvss.get("score"), (int, float)):
+            out.setdefault("cvss_score", float(cvss["score"]))
+        if isinstance(cvss.get("vectorString"), str):
+            out.setdefault("cvss_vector", cvss["vectorString"])
+    for src, dst in (("epss", "epss"), ("known_exploited", "known_exploited"),
+                     ("kev", "known_exploited")):
+        if src in db and dst not in out:
+            out[dst] = db[src]
+        if src in vuln and dst not in out:
+            out[dst] = vuln[src]
+    return out
+
+
 def _cve_alias(vuln):
     for a in vuln.get("aliases", []) or []:
         if a.startswith("CVE-"):
@@ -461,15 +499,20 @@ def vuln_to_finding(vuln, package):
     fix_text = f"Fixed in: {fixed}" if fixed else "Fix: upgrade to a patched release"
     message = (f"{package.name} {package.version}: {summary} "
                f"[{vid}" + (f" / {cve}" if cve else "") + f"]. {fix_text}.")
-    return {
+    finding = {
         "tool": "osv",
         "rule_id": vid,
         "severity": _severity(vuln),
         "message": message,
         "file": package.file,
         "line": package.line,
+        "end_line": package.line,
         "col": 1,
     }
+    if fixed:
+        finding["fixed_version"] = fixed
+    finding.update(_cvss_fields(vuln))
+    return finding
 
 
 # ---------------------------------------------------------------- entry point
@@ -515,6 +558,16 @@ def run_sca(target):
                 continue
             seen_vulns.add(key)
             findings.append(vuln_to_finding(vuln, p))
+    # Evidence excerpt (manifest pin line, masked) + risk ranking,
+    # same as the semgrep/gitleaks paths in scan_engine.
+    try:
+        from evidence import attach_evidence
+        from risk import attach_risk
+        for f in findings:
+            attach_evidence(f, target)
+            attach_risk(f)
+    except Exception:  # noqa: BLE001 - enrichment must not kill SCA
+        pass
     return findings
 
 
