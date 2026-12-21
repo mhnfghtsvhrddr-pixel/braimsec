@@ -74,8 +74,8 @@ def _mock_engines(monkeypatch):
 @pytest.fixture()
 def ctx():
     ensure_owner_org()
-    org = create_org("VcsTestCo", plan="free")
-    other = create_org("VcsOtherCo", plan="free")
+    org = create_org("VcsTestCo", plan="pro")  # catalog feature gate
+    other = create_org("VcsOtherCo", plan="pro")  # catalog feature gate
     admin = provision_key(org, "v-admin", actor="owner", role="admin")
     member = provision_key(org, "v-member", actor="owner", role="member")
     viewer = provision_key(org, "v-viewer", actor="owner", role="viewer")
