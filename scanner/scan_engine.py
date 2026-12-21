@@ -86,6 +86,55 @@ BRAIMSEC_TERRAFORM_RULES = os.environ.get("BRAIMSEC_TERRAFORM_RULES",
 ENGINE_NAME = "BraimSec Scanner"
 ENGINE_VERSION = "0.1.0"
 
+# Registry audit-pattern rules excluded because BraimSec taint rules cover
+# the same families with sanitizers, and these fire on hardened code
+# (benchmark 2026-12-21: escaped XSS, basename-confined paths, allowlisted
+# SSRF, parameterized queries all flagged). Each exclusion has a taint
+# replacement in braimsec-inject.yaml / braimsec-taint.yaml:
+# - direct-response-write / raw-html-format / raw-html-concat /
+#   directly-returned-format-string -> inject.js-xss-response,
+#   inject.py-xss-response (escape sanitizers)
+# - path-join-resolve-traversal (x2) -> inject.js-path-traversal
+#   (path.basename sanitizer)
+# - python ssrf registry rules (x2) -> taint.ssrf-requests/urllib
+#   (allowlist-guard sanitizer)
+# - eval-detected (python audit) -> inject.python-code-eval (taint only;
+#   eval of the developer's own startup file is not remotely triggerable)
+# - express-check-csurf-middleware-usage: note-severity, fires on any
+#   Express app without csurf middleware regardless of auth or
+#   state-changing routes — hardening advice, not a finding.
+# Env override for tests: BRAIMSEC_EXCLUDE_RULES=comma,separated,ids
+# (empty string disables exclusions).
+_DEFAULT_EXCLUDED_RULES = (
+    "javascript.express.security.audit.express-check-csurf-middleware-usage.express-check-csurf-middleware-usage",
+    "javascript.express.security.audit.xss.direct-response-write.direct-response-write",
+    "javascript.express.security.injection.raw-html-format.raw-html-format",
+    "javascript.express.security.audit.express-path-join-resolve-traversal.express-path-join-resolve-traversal",
+    "javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal",
+    "python.flask.security.audit.directly-returned-format-string.directly-returned-format-string",
+    "python.django.security.injection.raw-html-format.raw-html-format",
+    "python.flask.security.injection.raw-html-concat.raw-html-format",
+    "python.django.security.injection.ssrf.ssrf-injection-requests.ssrf-injection-requests",
+    "python.flask.security.injection.ssrf-requests.ssrf-requests",
+    "python.lang.security.audit.eval-detected.eval-detected",
+)
+
+
+def excluded_rules():
+    env = os.environ.get("BRAIMSEC_EXCLUDE_RULES")
+    if env is None:
+        return list(_DEFAULT_EXCLUDED_RULES)
+    return [r.strip() for r in env.split(",") if r.strip()]
+
+
+# Gitleaks config: default rules + allowlist for obvious placeholders /
+# test fixtures (scanner/gitleaks.toml). Env override for tests:
+# BRAIMSEC_GITLEAKS_CONFIG=path (empty string disables the config).
+_GITLEAKS_CONFIG_DEFAULT = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "gitleaks.toml")
+BRAIMSEC_GITLEAKS_CONFIG = os.environ.get("BRAIMSEC_GITLEAKS_CONFIG",
+                                          _GITLEAKS_CONFIG_DEFAULT)
+
 SEMGREP_SEVERITY = {"ERROR": "error", "WARNING": "warning", "INFO": "note"}
 
 
@@ -155,6 +204,8 @@ def run_semgrep(target, scope=None, base_configs=None):
         cmd += ["--config", cfg]
     for _pack_name, pack_path in packs:
         cmd += ["--config", pack_path]
+    for rule_id in excluded_rules():
+        cmd += ["--exclude-rule", rule_id]
     targets = list(scope) if scope is not None else [target]
     cmd += ["--json", "-o", out_path] + targets
     try:
@@ -219,8 +270,12 @@ def _run_gitleaks_one(target):
         out_path = f.name
     try:
         # gitleaks exits 1 when leaks are found -> handled by _run
-        _run([GITLEAKS_BIN, "detect", "--source", target, "--no-git",
-              "--report-format", "json", "--report-path", out_path])
+        cmd = [GITLEAKS_BIN, "detect", "--source", target, "--no-git",
+               "--report-format", "json", "--report-path", out_path]
+        if BRAIMSEC_GITLEAKS_CONFIG and os.path.isfile(
+                BRAIMSEC_GITLEAKS_CONFIG):
+            cmd += ["--config", BRAIMSEC_GITLEAKS_CONFIG]
+        _run(cmd)
         try:
             with open(out_path) as f:
                 data = json.load(f)
