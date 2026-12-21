@@ -155,19 +155,24 @@ _doc("POST", "/api/scans",
                   "(X-BraimSec-Signature: sha256=...) when the scan reaches "
                   "a terminal state; the signing secret is returned once. "
                   "baseline_scan_id runs an incremental diff-based rescan "
-                  "(requires target_path — zip uploads are always full scans)."),
+                  "(requires target_path — zip uploads are always full scans). "
+                  "permission_confirmed=true is required: you confirm you "
+                  "own the target or have permission to scan it."),
      auth="key", min_role="member", org_scope=False, rate_limit="60/minute",
      params=[],
      request_body=_body(
          "multipart/form-data: either target_path or an uploaded zip file.",
          {"target_path": "/srv/code/myapp", "webhook_url": "",
-          "baseline_scan_id": "", "project_id": ""},
+          "baseline_scan_id": "", "project_id": "",
+          "permission_confirmed": "true"},
          content_type="multipart/form-data"),
      responses={
          "200": _resp("Scan queued.",
                       {"scan_id": "a1b2c3d4e5f6", "status": "queued",
                        "webhook_secret": "9f8e7d6c5b4a39281706f5e4d3c2b1a"}),
-         "400": _err400("Provide target_path or upload a zip file"),
+         "400": _err400("permission_confirmed=true is required: confirm "
+                       "you own this repository/target or have "
+                       "permission to scan it"),
          "401": _err401(),
          "402": _err402(),
          "403": _err403("This key is scoped to its own project and cannot "
