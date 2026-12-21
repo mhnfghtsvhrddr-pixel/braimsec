@@ -211,7 +211,7 @@ def test_zip_with_baseline_rejected(target):
     c = _client()
     r = c.post("/api/scans", headers=HEADERS,
                files={"file": ("x.zip", b"PK\x03\x04fake", "application/zip")},
-               data={"baseline_scan_id": "whatever"})
+               data={"permission_confirmed": "true", "baseline_scan_id": "whatever"})
     assert r.status_code == 400
 
 
@@ -222,6 +222,6 @@ def test_unknown_baseline_rejected_before_quota():
     (d / "a.py").write_text("x = 1\n")
     c = _client()
     r = c.post("/api/scans", headers=HEADERS,
-               data={"target_path": str(d),
+               data={"permission_confirmed": "true", "target_path": str(d),
                      "baseline_scan_id": "nope-not-here"})
     assert r.status_code == 404
