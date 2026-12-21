@@ -53,8 +53,8 @@ def _h(key):
 def ctx():
     ensure_owner_org()
     uid = _uid()
-    a = create_org(f"AudExpA_{uid}", plan="free")
-    b = create_org(f"AudExpB_{uid}", plan="free")
+    a = create_org(f"AudExpA_{uid}", plan="advanced")  # catalog feature gate
+    b = create_org(f"AudExpB_{uid}", plan="advanced")  # catalog feature gate
     admin = provision_key(a, "ae-admin", actor="owner", role="admin")
     b_admin = provision_key(b, "ae-badmin", actor="owner", role="admin")
     p1 = create_project(a, f"AudExpProj_{uid}", actor="owner")
