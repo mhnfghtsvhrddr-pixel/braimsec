@@ -6968,6 +6968,11 @@ $("wa-link").addEventListener("click",()=>{
 $("wa-loading").textContent=T("wa_loading");
 setTimeout(()=>{$("wa-loading").textContent="";},4000);});
 function esc(t){const d=document.createElement("div");d.textContent=t;return d.innerHTML}
+/* FastAPI 422 detail is an array of {msg,...} — flatten, never
+   "[object Object]" in the status line. */
+function detailText(d){if(!d)return"";if(typeof d==="string")return d;
+if(Array.isArray(d))return d.map(x=>(x&&x.msg)?x.msg:String(x)).join("; ");
+return String(d.msg||d)}
 async function fetchTimeout(url,opts,ms){
 const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),ms);
 try{return await fetch(url,Object.assign({},opts,{signal:ctl.signal}));}
@@ -6984,7 +6989,7 @@ const r=await fetchTimeout("/api/trial/scans",{method:"POST",
 body:new URLSearchParams({repo_url:LASTU,permission_confirmed:"true"})},30000);
 const j=await r.json();
 if(!r.ok){track("trial_step_fail");
-s.textContent=(j.detail||T("failed"));b.disabled=false;setStep(1);
+s.textContent=(detailText(j.detail)||T("failed"));b.disabled=false;setStep(1);
 showErr(()=>f.requestSubmit());return}
 SCAN_ID=j.scan_id;saveDraft();POLLING=true;STARTED_AT=Date.now();
 $("stop-b").hidden=false;poll(SCAN_ID);
@@ -7039,7 +7044,7 @@ var m=$("lead-m");m.textContent=T("sending");
 try{var rr=await fetchTimeout("/api/trial/leads",{method:"POST",
 body:new URLSearchParams({email:$("lead-e").value,scan_id:id,lang:LANG})},20000);
 if(rr.ok){m.textContent=T("cta_ok");lf.style.display="none";clearDraft();}
-else{var jj=await rr.json();m.textContent=""+(jj.detail||rr.status);
+else{var jj=await rr.json();m.textContent=""+(detailText(jj.detail)||rr.status);
 showErr(()=>lf.requestSubmit());}}
 catch(e){showErr(()=>lf.requestSubmit());}});
 b.disabled=false;return}
