@@ -352,17 +352,17 @@
       "sink_line": 2
     },
     {
-      "file": "vuln_secret_slack_token.py",
+      "file": "vuln_secret_twilio_key.py",
       "language": "secrets",
       "label": "vulnerable",
-      "category": "slack_token",
+      "category": "secret_twilio",
       "sink_line": 2
     },
     {
-      "file": "vuln_secret_sendgrid_key.js",
+      "file": "vuln_secret_mailgun_key.js",
       "language": "secrets",
       "label": "vulnerable",
-      "category": "sendgrid_key",
+      "category": "secret_mailgun",
       "sink_line": 2
     },
     {
