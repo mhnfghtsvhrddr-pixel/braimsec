@@ -1,0 +1,13 @@
+# SAFE: untrusted title passed through env:, so the shell treats it
+# as data, never as code.
+name: benchmark-safe
+on:
+  issues:
+    types: [opened]
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+        run: 'echo "New issue: $ISSUE_TITLE"'
