@@ -1,0 +1,3 @@
+# VULN: PyYAML 5.1 has known CVEs (e.g. CVE-2019-20477,
+# CVE-2020-1747, unsafe yaml.load deserialization).
+PyYAML==5.1
