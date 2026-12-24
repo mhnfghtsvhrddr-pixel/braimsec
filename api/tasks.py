@@ -63,7 +63,8 @@ def _audit_scan_terminal(db, scan_id: str, action: str, detail: dict):
             log_event(row["org_id"], "system", action, "scan", scan_id, detail)
     except Exception:  # noqa: BLE001 - audit must not break scan completion
         pass
-from scan_engine import run_gitleaks, run_semgrep, run_sca  # noqa: E402
+from scan_engine import (run_engines_parallel, run_gitleaks,
+                         run_semgrep, run_sca)  # noqa: E402
 from docker_runner import run_scan_isolated, sandbox_mode  # noqa: E402
 from ai_layer import analyze_finding, read_snippet  # noqa: E402
 from groq_provider import make_llm_client  # noqa: E402
@@ -659,12 +660,13 @@ def _run_incremental(db, scan_id, org_id, target_dir, baseline_scan_id):
         # One sandboxed run over the union scope; SCA stays on the host
         # (it needs the OSV network). run_scan_isolated returns
         # host-absolute paths, same as the local engines.
-        fresh = run_scan_isolated(target_dir, scope_abs)
+        calls = [lambda: run_scan_isolated(target_dir, scope_abs)]
     else:
-        fresh = run_semgrep(target_dir, code_scope) \
-            + run_gitleaks(target_dir, scope_abs)
+        calls = [lambda: run_semgrep(target_dir, code_scope),
+                 lambda: run_gitleaks(target_dir, scope_abs)]
     if plan["sca_needed"]:
-        fresh += run_sca(target_dir)
+        calls.append(lambda: run_sca(target_dir))
+    fresh = run_engines_parallel(calls)
     # else: manifests unchanged → SCA skipped. A periodic full SCA is still
     # required to catch newly published CVEs on old packages.
     for f in fresh:
@@ -775,12 +777,14 @@ def _run_scan_impl(task_self, scan_id: str, target_dir: str,
                 # need the network and never execute target code).
                 # A ContainerError fails the scan loudly: docker mode must
                 # never silently degrade to an un-isolated scan.
-                findings = (run_scan_isolated(target_dir)
-                            + run_sca(target_dir))
+                findings = run_engines_parallel([
+                    lambda: run_scan_isolated(target_dir),
+                    lambda: run_sca(target_dir)])
             else:
-                findings = (run_semgrep(target_dir)
-                            + run_gitleaks(target_dir)
-                            + run_sca(target_dir))
+                findings = run_engines_parallel([
+                    lambda: run_semgrep(target_dir),
+                    lambda: run_gitleaks(target_dir),
+                    lambda: run_sca(target_dir)])
         for f in findings:
             db.execute(
                 """INSERT INTO findings
