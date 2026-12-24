@@ -229,6 +229,11 @@ def run_scan_isolated(target_dir: str, scope=None) -> list:
                 cmd, capture_output=True, text=True,
                 timeout=CONTAINER_TIMEOUT)
         except subprocess.TimeoutExpired:
+            try:
+                subprocess.run([DOCKER_BIN, "kill", container_name],
+                               capture_output=True, timeout=30)
+            except Exception:
+                pass
             raise ContainerError(
                 f"sandboxed scan timed out after {CONTAINER_TIMEOUT}s")
         if proc.returncode != 0:
