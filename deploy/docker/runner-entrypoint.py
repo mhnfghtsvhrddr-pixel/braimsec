@@ -46,7 +46,7 @@ for _proxy_var in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy",
                    "https_proxy", "all_proxy", "NO_PROXY", "no_proxy"):
     os.environ.pop(_proxy_var, None)
 
-from scan_engine import run_gitleaks, run_semgrep  # noqa: E402
+from scan_engine import run_engines_parallel, run_gitleaks, run_semgrep  # noqa: E402
 
 
 def _load_scope():
@@ -74,12 +74,14 @@ def main() -> int:
             # scope means "nothing changed" -> zero engine findings, NOT a
             # full-target scan (fail closed against scope confusion).
             code_scope = [p for p in scope if os.path.isfile(p)]
-            findings = (run_semgrep(target, code_scope,
-                                    base_configs=[VENDORED_RULES])
-                        + run_gitleaks(target, code_scope))
+            findings = run_engines_parallel([
+                lambda: run_semgrep(target, code_scope,
+                                    base_configs=[VENDORED_RULES]),
+                lambda: run_gitleaks(target, code_scope)])
         else:
-            findings = (run_semgrep(target, base_configs=[VENDORED_RULES])
-                        + run_gitleaks(target))
+            findings = run_engines_parallel([
+                lambda: run_semgrep(target, base_configs=[VENDORED_RULES]),
+                lambda: run_gitleaks(target)])
         with open(out_path, "w") as f:
             json.dump(findings, f)
         return 0
