@@ -37,6 +37,12 @@ log = logging.getLogger(__name__)
 
 SEMGREP_BIN = os.environ.get("SEMGREP_BIN", "semgrep")
 GITLEAKS_BIN = os.environ.get("GITLEAKS_BIN", "gitleaks")
+# Engine budgets MUST sum to less than the runner container timeout
+# (600s): previously each engine allowed 600s, so semgrep+gitleaks
+# could never finish inside the container and every large upload
+# burned the full timeout, then retried twice (2026-12-23/24).
+SEMGREP_TIMEOUT = int(os.environ.get("BRAIMSEC_SEMGREP_TIMEOUT", "420"))
+GITLEAKS_TIMEOUT = int(os.environ.get("BRAIMSEC_GITLEAKS_TIMEOUT", "120"))
 
 # BraimSec custom taint rules (SSRF / file-upload / path-traversal gaps that
 # the open-source registry does not cover). Shipped with the engine; loaded
@@ -241,9 +247,11 @@ def run_semgrep(target, scope=None, base_configs=None):
     for rule_id in excluded_rules():
         cmd += ["--exclude-rule", rule_id]
     targets = list(scope) if scope is not None else [target]
+    for _d in ("node_modules", ".venv", "venv", "__pycache__", ".git"):
+        cmd += ["--exclude", _d]
     cmd += ["--json", "-o", out_path] + targets
     try:
-        proc = _run(cmd)
+        proc = _run(cmd, timeout=SEMGREP_TIMEOUT)
         try:
             with open(out_path) as f:
                 data = json.load(f)
@@ -322,7 +330,7 @@ def _run_gitleaks_one(target):
         if BRAIMSEC_GITLEAKS_CONFIG and os.path.isfile(
                 BRAIMSEC_GITLEAKS_CONFIG):
             cmd += ["--config", BRAIMSEC_GITLEAKS_CONFIG]
-        _run(cmd)
+        _run(cmd, timeout=GITLEAKS_TIMEOUT)
         try:
             with open(out_path) as f:
                 data = json.load(f)
