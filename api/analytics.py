@@ -24,6 +24,7 @@ EVENTS = (
     "scan_submit",
     "pricing_click",
     "trial_click",
+    "payment_click",
     "whatsapp_click",
     "news_click",
     "docs_click",
@@ -511,6 +512,7 @@ ul{margin:0;padding-inline-start:20px;line-height:1.9}
 "use strict";
 var LABELS = {pageview:"فتح صفحة", scan_submit:"بلّش فحص مجاني",
   pricing_click:"كبس على الأسعار", trial_click:"كبس على التجربة المجانية",
+  payment_click:"كبس على الدفع",
   whatsapp_click:"كبس على واتساب", news_click:"كبس على الأخبار",
   docs_click:"كبس على التوثيق",
   trial_step_start:"بلّش خطوة فحص التجربة",
