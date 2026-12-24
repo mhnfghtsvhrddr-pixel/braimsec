@@ -92,6 +92,8 @@ def local_mode(monkeypatch):
     RuntimeError("baseline scan not found: abc123"),
     RuntimeError("baseline scan belongs to another organization"),
     RuntimeError("baseline scan is not complete (status=running)"),
+    ContainerError("sandboxed scan timed out after 600s"),
+    EngineError("timed out: semgrep --config auto /t"),
 ])
 def test_deterministic_failures_classified(exc):
     assert tasks.is_deterministic_failure(exc) is True
@@ -100,8 +102,6 @@ def test_deterministic_failures_classified(exc):
 @pytest.mark.parametrize("exc", [
     SoftTimeLimitExceeded(),
     ContainerError("sandboxed scan failed (rc=137): OOMKilled"),
-    ContainerError("sandboxed scan timed out after 600s"),
-    EngineError("timed out: semgrep --config auto /t"),
     EngineError("semgrep exited 1 without results: boom"),
     RuntimeError("weird transient engine hiccup"),
 ])
