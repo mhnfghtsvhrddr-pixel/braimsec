@@ -249,7 +249,13 @@ def run_semgrep(target, scope=None, base_configs=None):
     targets = list(scope) if scope is not None else [target]
     for _d in ("node_modules", ".venv", "venv", "__pycache__", ".git"):
         cmd += ["--exclude", _d]
-    cmd += ["--json", "-o", out_path] + targets
+    # Parallel file scanning: semgrep defaults to 1 job in some builds;
+    # use all container CPUs (capped by --cpus). Env override for tests.
+    # Capped at 2: the sandbox gets --cpus 2, and jobs=4 measured
+    # SLOWER than default on this repo (15.0s -> 18.5s; jobs=2: 12.7s).
+    jobs = os.environ.get("BRAIMSEC_SEMGREP_JOBS") or str(
+        min(2, os.cpu_count() or 1))
+    cmd += ["--jobs", jobs, "--json", "-o", out_path] + targets
     try:
         proc = _run(cmd, timeout=SEMGREP_TIMEOUT)
         try:
@@ -360,6 +366,25 @@ def _run_gitleaks_one(target):
             "col": r.get("StartColumn", 1),
         })
     return findings
+
+
+def run_engines_parallel(calls):
+    """Run independent engine callables concurrently, findings in order.
+
+    Engines are subprocess/network bound, so threads give real speedup
+    (2026-12-24: sequential semgrep+gitleaks+SCA wasted most of the
+    container budget). First exception in call order propagates —
+    fail-closed semantics unchanged.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+    if len(calls) == 1:
+        return list(calls[0]())
+    with ThreadPoolExecutor(max_workers=len(calls)) as ex:
+        futures = [ex.submit(c) for c in calls]
+        out = []
+        for fut in futures:
+            out.extend(fut.result())
+        return out
 
 
 def to_sarif(findings):
