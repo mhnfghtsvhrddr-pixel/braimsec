@@ -693,6 +693,8 @@ _DETERMINISTIC_FAILURE_MARKERS = (
     "baseline scan not found",
     "belongs to another organization",
     "baseline scan is not complete",
+    "sandboxed scan timed out",  # same target+budget: retry only re-burns 10m
+    "timed out: ",  # engine timeout on the same target is deterministic
 )
 
 
