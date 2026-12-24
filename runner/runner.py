@@ -176,12 +176,24 @@ def run_scan(target_dir: str, scope: list | None = None) -> dict:
             proc = subprocess.run(cmd, capture_output=True, text=True,
                                   timeout=CONTAINER_TIMEOUT)
         except subprocess.TimeoutExpired:
+            # Killing the docker CLI does NOT stop the container: an
+            # orphaned sandbox keeps burning the host CPU and starves
+            # every following scan (2026-12-23/24 slow-then-fail).
+            try:
+                subprocess.run([DOCKER_BIN, "kill", container_name],
+                               capture_output=True, timeout=30)
+            except Exception:
+                pass
             raise RunnerError(
                 f"sandboxed scan timed out after {CONTAINER_TIMEOUT}s")
         if proc.returncode != 0:
+            detail = proc.stderr.strip()[-500:]
+            err_path = os.path.join(out_dir, "error.txt")
+            if os.path.isfile(err_path):
+                with open(err_path) as f:
+                    detail = (detail + " " + f.read().strip()[-500:]).strip()
             raise RunnerError(
-                f"sandboxed scan failed (rc={proc.returncode}): "
-                f"{proc.stderr.strip()[-500:]}")
+                f"sandboxed scan failed (rc={proc.returncode}): {detail}")
         findings_path = os.path.join(out_dir, "findings.json")
         if not os.path.isfile(findings_path):
             raise RunnerError(
